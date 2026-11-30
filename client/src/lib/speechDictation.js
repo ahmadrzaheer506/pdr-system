@@ -69,10 +69,10 @@ export async function releaseMicrophone() {
   stream.getTracks().forEach((track) => {
     try { track.stop(); } catch { /* already stopped */ }
   });
-  await new Promise((resolve) => { setTimeout(resolve, 200); });
+  await new Promise((resolve) => { setTimeout(resolve, 40); });
 }
 
-const MOBILE_RESTART_MS = 300;
+const MOBILE_RESTART_MS = 120;
 
 function recognitionResultAt(list, index) {
   if (!list || index < 0) return null;
@@ -176,6 +176,24 @@ export function glueDictation(prefix, spoken, interim = '') {
   if (!body) return head;
   const needsSpace = !/[\s\n]$/.test(head);
   return needsSpace ? `${head} ${body}` : `${head}${body}`;
+}
+
+/**
+ * Live browser speech is what the user said. Whisper is slower and often
+ * rewrites the sentence, so only use it when the box is still empty.
+ */
+export function spokenPortion(live, prefix) {
+  const head = String(prefix || '');
+  const current = String(live || '');
+  return normalizeSpoken(current.startsWith(head) ? current.slice(head.length) : current);
+}
+
+export function preferSpokenTranscript(live, prefix, whispered) {
+  const current = String(live || '');
+  if (spokenPortion(current, prefix).length >= 2) return current;
+  const next = normalizeSpoken(whispered);
+  if (!next) return current;
+  return glueDictation(prefix, next);
 }
 
 export function shouldRestartRecognition(errorName, wantListening) {

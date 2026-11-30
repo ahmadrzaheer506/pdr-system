@@ -226,7 +226,50 @@ describe('AiAssistant', () => {
     delete window.SpeechRecognition;
   });
 
-  it('replaces live speech with the server transcript when Whisper is available', async () => {
+  it('keeps the live spoken sentence instead of waiting for Whisper to rewrite it', async () => {
+    const user = userEvent.setup();
+    const instances = [];
+    class SpeechRecognition {
+      constructor() {
+        instances.push(this);
+        this.lang = '';
+        this.continuous = false;
+        this.interimResults = false;
+        this.maxAlternatives = 1;
+      }
+      start() {}
+      stop() { this.onend?.(); }
+      abort() {}
+    }
+    window.SpeechRecognition = SpeechRecognition;
+    api.upload.mockResolvedValue({
+      available: true,
+      text: 'Connor is unwell today.',
+    });
+    render(
+      <AiAssistant
+        proposeDate="2026-10-02"
+        setProposeDate={vi.fn()}
+        onApproved={vi.fn()}
+        show={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Start voice input' }));
+    const phrase = (text, isFinal) => {
+      const row = [{ transcript: text, confidence: 0.9 }];
+      row.isFinal = isFinal;
+      return row;
+    };
+    act(() => {
+      instances[0].onresult({ results: [phrase('Connor is off sick', true)] });
+    });
+    await user.click(screen.getByRole('button', { name: 'Stop recording' }));
+    expect(api.upload).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(/schedule instruction/i)).toHaveValue('Connor is off sick');
+    delete window.SpeechRecognition;
+  });
+
+  it('uses Whisper only when live speech did not fill the box', async () => {
     const user = userEvent.setup();
     class SpeechRecognition {
       constructor() {
@@ -242,7 +285,7 @@ describe('AiAssistant', () => {
     window.SpeechRecognition = SpeechRecognition;
     api.upload.mockResolvedValue({
       available: true,
-      text: 'A simple sentence has one independent clause with a subject and a verb that express one complete thought.',
+      text: 'Ryan has the van',
     });
     render(
       <AiAssistant
@@ -253,14 +296,11 @@ describe('AiAssistant', () => {
       />,
     );
     await user.click(screen.getByRole('button', { name: 'Start voice input' }));
-    expect(recorder.start).toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Stop recording' }));
     await waitFor(() => {
       expect(api.upload).toHaveBeenCalledWith('/jobs/ai/transcribe', expect.any(FormData));
     });
-    expect(screen.getByLabelText(/schedule instruction/i)).toHaveValue(
-      'A simple sentence has one independent clause with a subject and a verb that express one complete thought.',
-    );
+    expect(screen.getByLabelText(/schedule instruction/i)).toHaveValue('Ryan has the van');
     delete window.SpeechRecognition;
   });
 

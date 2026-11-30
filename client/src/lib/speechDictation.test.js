@@ -7,6 +7,7 @@ import {
   softenRestartCapital,
   createDictationSession,
   isMobileSpeechEnvironment,
+  preferSpokenTranscript,
   releaseMicrophone,
 } from './speechDictation.js';
 
@@ -89,6 +90,16 @@ describe('speechDictation', () => {
     expect(isMobileSpeechEnvironment()).toBe(true);
     window.matchMedia = originalMatchMedia;
     vi.unstubAllGlobals();
+  });
+
+  it('keeps the live spoken sentence instead of a slower rewritten transcript', () => {
+    expect(preferSpokenTranscript(
+      'Connor is off sick',
+      '',
+      'Connor is unwell today',
+    )).toBe('Connor is off sick');
+    expect(preferSpokenTranscript('', '', 'Connor is off sick')).toBe('Connor is off sick');
+    expect(preferSpokenTranscript('Note: ', 'Note: ', 'Ryan has the van')).toBe('Note: Ryan has the van');
   });
 
   it('keeps typed notes and joins spoken text with a single space', () => {

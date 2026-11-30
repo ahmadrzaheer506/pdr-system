@@ -6,8 +6,8 @@ import DatePicker from './DatePicker.jsx';
 import { localIsoDate, proposalCrewConflicts } from '../lib/schedule';
 import CrewConflictModal from './CrewConflictModal.jsx';
 import {
-  createDictationSession, glueDictation, isIosSpeechEnvironment, isMobileSpeechEnvironment,
-  releaseMicrophone, speechRecognitionCtor,
+  createDictationSession, isIosSpeechEnvironment, isMobileSpeechEnvironment,
+  preferSpokenTranscript, releaseMicrophone, speechRecognitionCtor, spokenPortion,
 } from '../lib/speechDictation';
 import { createVoiceRecorder } from '../lib/voiceRecorder';
 
@@ -55,6 +55,7 @@ export default function AiAssistant({ proposeDate, setProposeDate, onApproved, s
     }
     const mobile = isMobileSpeechEnvironment();
     startingRef.current = true;
+    setListening(true);
     try {
       if (mobile && !isIosSpeechEnvironment()) {
         await releaseMicrophone();
@@ -74,8 +75,8 @@ export default function AiAssistant({ proposeDate, setProposeDate, onApproved, s
       }
       prefixRef.current = transcriptRef.current;
       sessionRef.current.start();
-      // Phone Chrome cannot share the mic with SpeechRecognition and MediaRecorder.
-      // Exclusive dictation is what fills the box; Whisper polish stays on desktop.
+      // A second MediaRecorder steals the mic on phones and delays the live
+      // transcript on desktop. Keep Whisper only as a fallback if nothing landed.
       if (mobile) return;
       if (!recorderRef.current) recorderRef.current = createVoiceRecorder();
       try {
@@ -84,6 +85,7 @@ export default function AiAssistant({ proposeDate, setProposeDate, onApproved, s
         /* Live dictation still works without a second recording track. */
       }
     } catch (err) {
+      setListening(false);
       show(err?.message || 'Could not start the microphone.', 'error');
     } finally {
       startingRef.current = false;
@@ -91,6 +93,11 @@ export default function AiAssistant({ proposeDate, setProposeDate, onApproved, s
   };
   const stopListening = async () => {
     sessionRef.current?.stop();
+    const live = transcriptRef.current;
+    if (spokenPortion(live, prefixRef.current).length >= 2) {
+      await recorderRef.current?.stop();
+      return;
+    }
     const blob = await recorderRef.current?.stop();
     if (!blob || blob.size < 1500) return;
     setPolishing(true);
@@ -100,7 +107,7 @@ export default function AiAssistant({ proposeDate, setProposeDate, onApproved, s
       const result = await api.upload('/jobs/ai/transcribe', form);
       const spoken = String(result?.text || '').trim();
       if (result?.available && spoken) {
-        setTranscript(glueDictation(prefixRef.current, spoken));
+        setTranscript((current) => preferSpokenTranscript(current, prefixRef.current, spoken));
       }
     } catch {
       /* Keep the live browser transcript if Whisper is off or the upload fails. */
