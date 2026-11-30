@@ -7,6 +7,7 @@ import {
   softenRestartCapital,
   createDictationSession,
   isMobileSpeechEnvironment,
+  releaseMicrophone,
 } from './speechDictation.js';
 
 function result(text, isFinal, alts = []) {
@@ -34,6 +35,18 @@ describe('speechDictation', () => {
       finals: 'Connor is off sick',
       interim: ' Ryan has the van',
     });
+  });
+
+  it('reads an Android result that has no length and puts the transcript on the row', () => {
+    const alt = { transcript: 'Connor is off sick', confidence: 0 };
+    const row = { isFinal: true, 0: alt, transcript: '' };
+    const list = { 0: row };
+    expect(splitRecognitionResults(list)).toEqual({
+      finals: 'Connor is off sick',
+      interim: '',
+    });
+    const direct = { 0: { isFinal: false, transcript: 'Ryan has the van' } };
+    expect(splitRecognitionResults(direct).interim).toBe('Ryan has the van');
   });
 
   it('reads SpeechRecognitionResultList.item() the way mobile Chrome exposes results', () => {
@@ -143,7 +156,7 @@ describe('speechDictation', () => {
     session.dispose();
   });
 
-  it('starts a new recognition instance after a pause on mobile Chrome', () => {
+  it('keeps a mobile phrase that arrives after the session has already ended', () => {
     vi.useFakeTimers();
     const onUpdate = vi.fn();
     const instances = [];
@@ -151,7 +164,7 @@ describe('speechDictation', () => {
       constructor() {
         instances.push(this);
         this.continuous = true;
-        this.interimResults = false;
+        this.maxAlternatives = 3;
       }
       start() {}
       stop() { this.onend?.(); }
@@ -166,13 +179,13 @@ describe('speechDictation', () => {
     });
     session.start();
     expect(instances[0].continuous).toBe(false);
-    instances[0].onresult({ results: [result('Connor is off sick', true)] });
+    expect(instances[0].maxAlternatives).toBe(1);
     instances[0].onend();
+    instances[0].onresult({ results: [result('Connor is off sick', true)] });
+    expect(onUpdate).toHaveBeenLastCalledWith('Connor is off sick');
+    vi.advanceTimersByTime(300);
     expect(instances).toHaveLength(1);
-    vi.advanceTimersByTime(80);
-    expect(instances).toHaveLength(2);
-    expect(instances[1].continuous).toBe(false);
-    instances[1].onresult({ results: [result('Ryan has the van', true)] });
+    instances[0].onresult({ results: [result('Ryan has the van', true)] });
     expect(onUpdate).toHaveBeenLastCalledWith('Connor is off sick Ryan has the van');
     session.dispose();
     vi.useRealTimers();
@@ -249,5 +262,19 @@ describe('speechDictation', () => {
     expect(onError).toHaveBeenCalledWith(expect.stringMatching(/blocked/i));
     expect(instances).toHaveLength(1);
     session.dispose();
+  });
+
+  it('turns a blocked microphone prompt into a clear error', async () => {
+    vi.stubGlobal('navigator', {
+      mediaDevices: {
+        getUserMedia: vi.fn(async () => {
+          const err = new Error('denied');
+          err.name = 'NotAllowedError';
+          throw err;
+        }),
+      },
+    });
+    await expect(releaseMicrophone()).rejects.toThrow(/blocked/i);
+    vi.unstubAllGlobals();
   });
 });

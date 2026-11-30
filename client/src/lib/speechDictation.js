@@ -1,13 +1,17 @@
 /**
  * Browser speech-to-text for the schedule composer (requirement 15.1).
  *
- * Chrome/Edge send audio to the cloud and often end the session after a short
- * pause. We rebuild the current phrase from the result list (no double-append)
- * and restart while the mic is still on so later sentences are not dropped.
+ * Desktop Chrome ends the session on a short pause. We rebuild the current
+ * phrase from the result list (no double-append) and restart while the mic
+ * stays on so later sentences are not dropped.
  *
- * Android Chrome does not reliably fill the box when `continuous` is true, or
- * when a second MediaRecorder holds the microphone. Mobile sessions use a
- * fresh recognition instance after each pause instead.
+ * Android Chrome is different:
+ * - `continuous` and `maxAlternatives > 1` often yield a listening state and
+ *   an empty transcript.
+ * - The result list is not a real array (`length` missing, `.item()` only).
+ * - The transcript frequently arrives in `onresult` AFTER `onend`.
+ * - Speech recognition gets no audio until `getUserMedia` has been granted
+ *   and that stream has been stopped.
  */
 
 export function speechRecognitionCtor() {
@@ -15,10 +19,15 @@ export function speechRecognitionCtor() {
   return window.SpeechRecognition || window.webkitSpeechRecognition || null;
 }
 
-/** Phone / tablet Chrome where live dictation and MediaRecorder cannot share the mic. */
+function userAgent() {
+  if (typeof navigator === 'undefined') return '';
+  return String(navigator.userAgent || navigator.vendor || '');
+}
+
+/** Phone / tablet where live dictation and MediaRecorder cannot share the mic. */
 export function isMobileSpeechEnvironment() {
   if (typeof navigator === 'undefined') return false;
-  const ua = String(navigator.userAgent || navigator.vendor || '');
+  const ua = userAgent();
   if (/Android|iPhone|iPad|iPod/i.test(ua)) return true;
   if (navigator.userAgentData && navigator.userAgentData.mobile) return true;
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
@@ -29,16 +38,64 @@ export function isMobileSpeechEnvironment() {
   return false;
 }
 
+/** iOS must start recognition in the same turn as the tap, so we do not await the mic first. */
+export function isIosSpeechEnvironment() {
+  const ua = userAgent();
+  if (/iPhone|iPad|iPod/i.test(ua)) return true;
+  return typeof navigator !== 'undefined'
+    && navigator.platform === 'MacIntel'
+    && Number(navigator.maxTouchPoints) > 1;
+}
+
+/**
+ * Android Chrome will sit on "Listening" and never return words until the page
+ * has been granted the microphone and that extra stream is released.
+ */
+export async function releaseMicrophone() {
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (err) {
+    const name = err?.name || '';
+    if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') {
+      throw new Error('Microphone is blocked. Allow it for this site, or type the instruction.');
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      throw new Error('No microphone found. Plug one in, or type the instruction.');
+    }
+    return;
+  }
+  stream.getTracks().forEach((track) => {
+    try { track.stop(); } catch { /* already stopped */ }
+  });
+  await new Promise((resolve) => { setTimeout(resolve, 200); });
+}
+
+const MOBILE_RESTART_MS = 300;
+
 function recognitionResultAt(list, index) {
   if (!list || index < 0) return null;
-  if (typeof list.item === 'function') return list.item(index);
+  if (typeof list.item === 'function') {
+    const viaItem = list.item(index);
+    if (viaItem) return viaItem;
+  }
   return list[index] || null;
 }
 
 function recognitionListLength(list) {
   if (!list) return 0;
   const n = Number(list.length);
+  if (Number.isFinite(n) && n > 0) return n;
+  if (recognitionResultAt(list, 0)) return 1;
   return Number.isFinite(n) ? n : 0;
+}
+
+function textFromResultRow(row) {
+  if (!row) return '';
+  const nested = String(bestAlternative(row).transcript || '');
+  const direct = typeof row.transcript === 'string' ? row.transcript : '';
+  return nested.length >= direct.length ? nested : direct;
 }
 
 export function bestAlternative(result) {
@@ -58,10 +115,13 @@ export function splitRecognitionResults(results) {
   const length = recognitionListLength(results);
   for (let i = 0; i < length; i++) {
     const row = recognitionResultAt(results, i);
-    const text = String(bestAlternative(row).transcript || '');
+    const text = textFromResultRow(row);
     if (!text) continue;
     if (row && row.isFinal) finals += text;
     else interim += text;
+  }
+  if (!finals && !interim && typeof results?.transcript === 'string') {
+    interim = results.transcript;
   }
   return { finals, interim };
 }
@@ -138,6 +198,7 @@ export function createDictationSession({
 }) {
   let recog = null;
   let want = false;
+  let live = false;
   let base = '';
   let lastFinals = '';
   let lastInterim = '';
@@ -160,6 +221,25 @@ export function createDictationSession({
     }
   };
 
+  const applyResult = (instance, event) => {
+    const { finals, interim } = splitRecognitionResults(event?.results);
+    if (!finals && !interim) return;
+    onListeningChange?.(true, 'speech');
+    const spoken = glueDictation('', finals, interim);
+    const committed = glueDictation(base, lastFinals, lastInterim);
+    if (spoken && normalizeSpoken(committed).endsWith(normalizeSpoken(spoken))) return;
+    if (!live || recog !== instance) {
+      base = glueDictation(base, finals, interim);
+      lastFinals = '';
+      lastInterim = '';
+      publish('');
+      return;
+    }
+    lastFinals = finals;
+    lastInterim = interim;
+    publish(interim);
+  };
+
   const attach = () => {
     const instance = new Recognition();
     recog = instance;
@@ -168,15 +248,8 @@ export function createDictationSession({
       : 'en-GB';
     instance.continuous = !mobile;
     instance.interimResults = true;
-    instance.maxAlternatives = 3;
-    instance.onresult = (event) => {
-      if (recog !== instance) return;
-      const { finals, interim } = splitRecognitionResults(event.results);
-      if (!finals && !interim) return;
-      lastFinals = finals;
-      lastInterim = interim;
-      publish(interim);
-    };
+    instance.maxAlternatives = 1;
+    instance.onresult = (event) => applyResult(instance, event);
     instance.onspeechstart = () => {
       if (recog !== instance) return;
       onListeningChange?.(true, 'speech');
@@ -201,6 +274,7 @@ export function createDictationSession({
     };
     instance.onend = () => {
       if (recog !== instance) return;
+      live = false;
       foldFinals();
       publish('');
       if (!shouldRestartRecognition(null, want)) {
@@ -209,19 +283,27 @@ export function createDictationSession({
         return;
       }
       const begin = () => {
-        if (!want) return;
+        if (!want || recog !== instance) return;
         try {
-          if (mobile) attach();
-          recog.start();
+          instance.start();
+          live = true;
           onListeningChange?.(true);
         } catch {
-          want = false;
-          onListeningChange?.(false);
+          try {
+            attach();
+            recog.start();
+            live = true;
+            onListeningChange?.(true);
+          } catch {
+            want = false;
+            live = false;
+            onListeningChange?.(false);
+          }
         }
       };
       if (mobile) {
         clearRestart();
-        restartTimer = setTimeout(begin, 80);
+        restartTimer = setTimeout(begin, MOBILE_RESTART_MS);
         return;
       }
       begin();
@@ -239,15 +321,18 @@ export function createDictationSession({
       attach();
       try {
         recog.start();
+        live = true;
         onListeningChange?.(true);
       } catch (err) {
         want = false;
+        live = false;
         onListeningChange?.(false);
         onError?.(err?.message || 'Could not start the microphone.');
       }
     },
     stop() {
       want = false;
+      live = false;
       clearRestart();
       foldFinals();
       publish('');
@@ -256,6 +341,7 @@ export function createDictationSession({
     },
     dispose() {
       want = false;
+      live = false;
       clearRestart();
       try { recog?.abort(); } catch { /* ignore */ }
       recog = null;

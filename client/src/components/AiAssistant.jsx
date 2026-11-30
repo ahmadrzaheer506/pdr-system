@@ -6,7 +6,8 @@ import DatePicker from './DatePicker.jsx';
 import { localIsoDate, proposalCrewConflicts } from '../lib/schedule';
 import CrewConflictModal from './CrewConflictModal.jsx';
 import {
-  createDictationSession, glueDictation, isMobileSpeechEnvironment, speechRecognitionCtor,
+  createDictationSession, glueDictation, isIosSpeechEnvironment, isMobileSpeechEnvironment,
+  releaseMicrophone, speechRecognitionCtor,
 } from '../lib/speechDictation';
 import { createVoiceRecorder } from '../lib/voiceRecorder';
 
@@ -36,6 +37,7 @@ export default function AiAssistant({ proposeDate, setProposeDate, onApproved, s
   const sessionRef = useRef(null);
   const recorderRef = useRef(null);
   const prefixRef = useRef('');
+  const startingRef = useRef(false);
   const transcriptRef = useRef(transcript);
   transcriptRef.current = transcript;
 
@@ -45,34 +47,46 @@ export default function AiAssistant({ proposeDate, setProposeDate, onApproved, s
   }, []);
 
   const startListening = async () => {
+    if (startingRef.current) return;
     const Recognition = speechRecognitionCtor();
     if (!Recognition) {
       show('Voice input isn\'t supported in this browser - type your instruction instead.', 'error');
       return;
     }
-    if (!sessionRef.current) {
-      sessionRef.current = createDictationSession({
-        Recognition,
-        getPrefix: () => transcriptRef.current,
-        onUpdate: setTranscript,
-        onListeningChange: (on, phase) => {
-          setListening(on);
-          setHearing(on && phase === 'speech');
-        },
-        onError: (message) => show(message, 'error'),
-        mobile: isMobileSpeechEnvironment(),
-      });
-    }
-    prefixRef.current = transcriptRef.current;
-    sessionRef.current.start();
-    // Phone Chrome cannot share the mic with SpeechRecognition and MediaRecorder.
-    // Exclusive dictation is what fills the box; Whisper polish stays on desktop.
-    if (isMobileSpeechEnvironment()) return;
-    if (!recorderRef.current) recorderRef.current = createVoiceRecorder();
+    const mobile = isMobileSpeechEnvironment();
+    startingRef.current = true;
     try {
-      await recorderRef.current.start();
-    } catch {
-      /* Live dictation still works without a second recording track. */
+      if (mobile && !isIosSpeechEnvironment()) {
+        await releaseMicrophone();
+      }
+      if (!sessionRef.current) {
+        sessionRef.current = createDictationSession({
+          Recognition,
+          getPrefix: () => transcriptRef.current,
+          onUpdate: setTranscript,
+          onListeningChange: (on, phase) => {
+            setListening(on);
+            setHearing(on && phase === 'speech');
+          },
+          onError: (message) => show(message, 'error'),
+          mobile,
+        });
+      }
+      prefixRef.current = transcriptRef.current;
+      sessionRef.current.start();
+      // Phone Chrome cannot share the mic with SpeechRecognition and MediaRecorder.
+      // Exclusive dictation is what fills the box; Whisper polish stays on desktop.
+      if (mobile) return;
+      if (!recorderRef.current) recorderRef.current = createVoiceRecorder();
+      try {
+        await recorderRef.current.start();
+      } catch {
+        /* Live dictation still works without a second recording track. */
+      }
+    } catch (err) {
+      show(err?.message || 'Could not start the microphone.', 'error');
+    } finally {
+      startingRef.current = false;
     }
   };
   const stopListening = async () => {
