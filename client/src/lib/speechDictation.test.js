@@ -6,6 +6,7 @@ import {
   shouldRestartRecognition,
   softenRestartCapital,
   createDictationSession,
+  isMobileSpeechEnvironment,
 } from './speechDictation.js';
 
 function result(text, isFinal, alts = []) {
@@ -33,6 +34,48 @@ describe('speechDictation', () => {
       finals: 'Connor is off sick',
       interim: ' Ryan has the van',
     });
+  });
+
+  it('reads SpeechRecognitionResultList.item() the way mobile Chrome exposes results', () => {
+    const rows = [
+      result('Connor is off sick', true),
+      result(' Ryan has the van', false),
+    ];
+    const list = {
+      length: 2,
+      item: (i) => rows[i],
+    };
+    expect(splitRecognitionResults(list)).toEqual({
+      finals: 'Connor is off sick',
+      interim: ' Ryan has the van',
+    });
+  });
+
+  it('detects Android Chrome as a mobile speech environment', () => {
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36',
+    });
+    expect(isMobileSpeechEnvironment()).toBe(true);
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0 Safari/537.36',
+    });
+    expect(isMobileSpeechEnvironment()).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it('treats a coarse-pointer tablet as mobile even with a desktop Safari UA', () => {
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15',
+    });
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = (query) => ({
+      matches: query.includes('pointer: coarse') ? true : query.includes('hover: hover') ? false : false,
+      addEventListener() {},
+      removeEventListener() {},
+    });
+    expect(isMobileSpeechEnvironment()).toBe(true);
+    window.matchMedia = originalMatchMedia;
+    vi.unstubAllGlobals();
   });
 
   it('keeps typed notes and joins spoken text with a single space', () => {
@@ -83,6 +126,7 @@ describe('speechDictation', () => {
       getPrefix: () => 'Note:',
       onUpdate,
       onListeningChange: vi.fn(),
+      mobile: false,
     });
     session.start();
     const recog = instances[0];
@@ -96,6 +140,114 @@ describe('speechDictation', () => {
     const restarted = instances[0];
     restarted.onresult({ results: [result(' Express one complete thought', true)] });
     expect(onUpdate).toHaveBeenLastCalledWith('Note: Connor is off sick express one complete thought');
+    session.dispose();
+  });
+
+  it('starts a new recognition instance after a pause on mobile Chrome', () => {
+    vi.useFakeTimers();
+    const onUpdate = vi.fn();
+    const instances = [];
+    class Recognition {
+      constructor() {
+        instances.push(this);
+        this.continuous = true;
+        this.interimResults = false;
+      }
+      start() {}
+      stop() { this.onend?.(); }
+      abort() {}
+    }
+    const session = createDictationSession({
+      Recognition,
+      getPrefix: () => '',
+      onUpdate,
+      onListeningChange: vi.fn(),
+      mobile: true,
+    });
+    session.start();
+    expect(instances[0].continuous).toBe(false);
+    instances[0].onresult({ results: [result('Connor is off sick', true)] });
+    instances[0].onend();
+    expect(instances).toHaveLength(1);
+    vi.advanceTimersByTime(80);
+    expect(instances).toHaveLength(2);
+    expect(instances[1].continuous).toBe(false);
+    instances[1].onresult({ results: [result('Ryan has the van', true)] });
+    expect(onUpdate).toHaveBeenLastCalledWith('Connor is off sick Ryan has the van');
+    session.dispose();
+    vi.useRealTimers();
+  });
+
+  it('does not wipe spoken text when Chrome fires an empty result', () => {
+    const onUpdate = vi.fn();
+    const instances = [];
+    class Recognition {
+      constructor() { instances.push(this); }
+      start() {}
+      stop() {}
+      abort() {}
+    }
+    const session = createDictationSession({
+      Recognition,
+      getPrefix: () => '',
+      onUpdate,
+      onListeningChange: vi.fn(),
+      mobile: false,
+    });
+    session.start();
+    instances[0].onresult({ results: [result('Connor is off sick', true)] });
+    instances[0].onresult({ results: [] });
+    expect(onUpdate).toHaveBeenLastCalledWith('Connor is off sick');
+    session.dispose();
+  });
+
+  it('does not start another instance after stop on mobile', () => {
+    vi.useFakeTimers();
+    const instances = [];
+    class Recognition {
+      constructor() { instances.push(this); }
+      start() {}
+      stop() { this.onend?.(); }
+      abort() {}
+    }
+    const session = createDictationSession({
+      Recognition,
+      getPrefix: () => '',
+      onUpdate: vi.fn(),
+      onListeningChange: vi.fn(),
+      mobile: true,
+    });
+    session.start();
+    instances[0].onend();
+    session.stop();
+    vi.advanceTimersByTime(250);
+    expect(instances).toHaveLength(1);
+    session.dispose();
+    vi.useRealTimers();
+  });
+
+  it('does not restart after the microphone is blocked', () => {
+    const instances = [];
+    class Recognition {
+      constructor() { instances.push(this); }
+      start() {}
+      stop() {}
+      abort() {}
+    }
+    const onError = vi.fn();
+    const session = createDictationSession({
+      Recognition,
+      getPrefix: () => '',
+      onUpdate: vi.fn(),
+      onListeningChange: vi.fn(),
+      onError,
+      mobile: false,
+    });
+    session.start();
+    instances[0].onerror({ error: 'not-allowed' });
+    instances[0].onend();
+    expect(onError).toHaveBeenCalledWith(expect.stringMatching(/blocked/i));
+    expect(instances).toHaveLength(1);
     session.dispose();
   });
 });

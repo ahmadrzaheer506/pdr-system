@@ -5,7 +5,9 @@ import { Avatar, ModeBadge, avatarUrl } from './ui.jsx';
 import DatePicker from './DatePicker.jsx';
 import { localIsoDate, proposalCrewConflicts } from '../lib/schedule';
 import CrewConflictModal from './CrewConflictModal.jsx';
-import { createDictationSession, glueDictation, speechRecognitionCtor } from '../lib/speechDictation';
+import {
+  createDictationSession, glueDictation, isMobileSpeechEnvironment, speechRecognitionCtor,
+} from '../lib/speechDictation';
 import { createVoiceRecorder } from '../lib/voiceRecorder';
 
 function nothingWaiting(result) {
@@ -58,10 +60,14 @@ export default function AiAssistant({ proposeDate, setProposeDate, onApproved, s
           setHearing(on && phase === 'speech');
         },
         onError: (message) => show(message, 'error'),
+        mobile: isMobileSpeechEnvironment(),
       });
     }
     prefixRef.current = transcriptRef.current;
     sessionRef.current.start();
+    // Phone Chrome cannot share the mic with SpeechRecognition and MediaRecorder.
+    // Exclusive dictation is what fills the box; Whisper polish stays on desktop.
+    if (isMobileSpeechEnvironment()) return;
     if (!recorderRef.current) recorderRef.current = createVoiceRecorder();
     try {
       await recorderRef.current.start();

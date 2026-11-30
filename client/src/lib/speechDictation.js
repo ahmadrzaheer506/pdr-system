@@ -4,6 +4,10 @@
  * Chrome/Edge send audio to the cloud and often end the session after a short
  * pause. We rebuild the current phrase from the result list (no double-append)
  * and restart while the mic is still on so later sentences are not dropped.
+ *
+ * Android Chrome does not reliably fill the box when `continuous` is true, or
+ * when a second MediaRecorder holds the microphone. Mobile sessions use a
+ * fresh recognition instance after each pause instead.
  */
 
 export function speechRecognitionCtor() {
@@ -11,22 +15,52 @@ export function speechRecognitionCtor() {
   return window.SpeechRecognition || window.webkitSpeechRecognition || null;
 }
 
-export function bestAlternative(result) {
-  if (!result || !result.length) return { transcript: '', confidence: 0 };
-  let best = result[0];
-  for (let i = 1; i < result.length; i++) {
-    if ((Number(result[i].confidence) || 0) > (Number(best.confidence) || 0)) best = result[i];
+/** Phone / tablet Chrome where live dictation and MediaRecorder cannot share the mic. */
+export function isMobileSpeechEnvironment() {
+  if (typeof navigator === 'undefined') return false;
+  const ua = String(navigator.userAgent || navigator.vendor || '');
+  if (/Android|iPhone|iPad|iPod/i.test(ua)) return true;
+  if (navigator.userAgentData && navigator.userAgentData.mobile) return true;
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    const coarse = window.matchMedia('(pointer: coarse)').matches;
+    const canHover = window.matchMedia('(hover: hover)').matches;
+    if (coarse && !canHover) return true;
   }
-  return best;
+  return false;
+}
+
+function recognitionResultAt(list, index) {
+  if (!list || index < 0) return null;
+  if (typeof list.item === 'function') return list.item(index);
+  return list[index] || null;
+}
+
+function recognitionListLength(list) {
+  if (!list) return 0;
+  const n = Number(list.length);
+  return Number.isFinite(n) ? n : 0;
+}
+
+export function bestAlternative(result) {
+  const length = recognitionListLength(result);
+  if (!length) return { transcript: '', confidence: 0 };
+  let best = recognitionResultAt(result, 0);
+  for (let i = 1; i < length; i++) {
+    const alt = recognitionResultAt(result, i);
+    if ((Number(alt?.confidence) || 0) > (Number(best?.confidence) || 0)) best = alt;
+  }
+  return best || { transcript: '', confidence: 0 };
 }
 
 export function splitRecognitionResults(results) {
   let finals = '';
   let interim = '';
-  const list = results || [];
-  for (let i = 0; i < list.length; i++) {
-    const text = String(bestAlternative(list[i]).transcript || '');
-    if (list[i].isFinal) finals += text;
+  const length = recognitionListLength(results);
+  for (let i = 0; i < length; i++) {
+    const row = recognitionResultAt(results, i);
+    const text = String(bestAlternative(row).transcript || '');
+    if (!text) continue;
+    if (row && row.isFinal) finals += text;
     else interim += text;
   }
   return { finals, interim };
@@ -100,12 +134,14 @@ export function createDictationSession({
   onUpdate,
   onListeningChange,
   onError,
+  mobile = isMobileSpeechEnvironment(),
 }) {
   let recog = null;
   let want = false;
   let base = '';
   let lastFinals = '';
   let lastInterim = '';
+  let restartTimer = null;
 
   const publish = (interim = '') => {
     onUpdate?.(glueDictation(base, lastFinals, interim));
@@ -117,18 +153,26 @@ export function createDictationSession({
     lastInterim = '';
   };
 
+  const clearRestart = () => {
+    if (restartTimer) {
+      clearTimeout(restartTimer);
+      restartTimer = null;
+    }
+  };
+
   const attach = () => {
     const instance = new Recognition();
     recog = instance;
     instance.lang = typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('en')
       ? navigator.language
       : 'en-GB';
-    instance.continuous = true;
+    instance.continuous = !mobile;
     instance.interimResults = true;
     instance.maxAlternatives = 3;
     instance.onresult = (event) => {
       if (recog !== instance) return;
       const { finals, interim } = splitRecognitionResults(event.results);
+      if (!finals && !interim) return;
       lastFinals = finals;
       lastInterim = interim;
       publish(interim);
@@ -159,22 +203,35 @@ export function createDictationSession({
       if (recog !== instance) return;
       foldFinals();
       publish('');
-      if (shouldRestartRecognition(null, want)) {
-        try {
-          instance.start();
-        } catch {
-          onListeningChange?.(false);
-        }
+      if (!shouldRestartRecognition(null, want)) {
+        want = false;
+        onListeningChange?.(false);
         return;
       }
-      want = false;
-      onListeningChange?.(false);
+      const begin = () => {
+        if (!want) return;
+        try {
+          if (mobile) attach();
+          recog.start();
+          onListeningChange?.(true);
+        } catch {
+          want = false;
+          onListeningChange?.(false);
+        }
+      };
+      if (mobile) {
+        clearRestart();
+        restartTimer = setTimeout(begin, 80);
+        return;
+      }
+      begin();
     };
   };
 
   return {
     start() {
       if (want && recog) return;
+      clearRestart();
       base = String(getPrefix?.() || '');
       lastFinals = '';
       lastInterim = '';
@@ -191,6 +248,7 @@ export function createDictationSession({
     },
     stop() {
       want = false;
+      clearRestart();
       foldFinals();
       publish('');
       try { recog?.stop(); } catch { /* already stopping */ }
@@ -198,6 +256,7 @@ export function createDictationSession({
     },
     dispose() {
       want = false;
+      clearRestart();
       try { recog?.abort(); } catch { /* ignore */ }
       recog = null;
     },

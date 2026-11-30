@@ -3,6 +3,12 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AiAssistant from './AiAssistant.jsx';
 import { api } from '../lib/api';
+import { isMobileSpeechEnvironment } from '../lib/speechDictation';
+
+vi.mock('../lib/speechDictation', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, isMobileSpeechEnvironment: vi.fn(() => false) };
+});
 
 vi.mock('../lib/api', () => ({
   api: { post: vi.fn(), upload: vi.fn() },
@@ -37,6 +43,7 @@ const proposal = {
 describe('AiAssistant', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    isMobileSpeechEnvironment.mockReturnValue(false);
     api.upload.mockResolvedValue({ available: false });
     recorder.start.mockResolvedValue(true);
     recorder.stop.mockResolvedValue(new Blob([new Uint8Array(2048)], { type: 'audio/webm' }));
@@ -153,6 +160,7 @@ describe('AiAssistant', () => {
       />,
     );
     await user.click(screen.getByRole('button', { name: 'Start voice input' }));
+    expect(recorder.start).toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Stop recording' })).toBeInTheDocument();
     const recog = instances[0];
     const phrase = (text, isFinal) => {
@@ -172,6 +180,49 @@ describe('AiAssistant', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Start voice input' })).toBeInTheDocument();
     });
+    delete window.SpeechRecognition;
+  });
+
+  it('does not start a second mic recorder on a phone so live speech can fill the box', async () => {
+    isMobileSpeechEnvironment.mockReturnValue(true);
+    const user = userEvent.setup();
+    const instances = [];
+    class SpeechRecognition {
+      constructor() {
+        instances.push(this);
+        this.lang = '';
+        this.continuous = true;
+        this.interimResults = false;
+        this.maxAlternatives = 1;
+      }
+      start() {}
+      stop() { this.onend?.(); }
+      abort() {}
+    }
+    window.SpeechRecognition = SpeechRecognition;
+    render(
+      <AiAssistant
+        proposeDate="2026-10-02"
+        setProposeDate={vi.fn()}
+        onApproved={vi.fn()}
+        show={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Start voice input' }));
+    expect(recorder.start).not.toHaveBeenCalled();
+    expect(instances[0].continuous).toBe(false);
+    const phrase = (text, isFinal) => {
+      const row = [{ transcript: text, confidence: 0.9 }];
+      row.isFinal = isFinal;
+      return row;
+    };
+    act(() => {
+      instances[0].onresult({ results: [phrase('Connor is off sick', true)] });
+    });
+    expect(screen.getByLabelText(/schedule instruction/i)).toHaveValue('Connor is off sick');
+    await user.click(screen.getByRole('button', { name: 'Stop recording' }));
+    expect(api.upload).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(/schedule instruction/i)).toHaveValue('Connor is off sick');
     delete window.SpeechRecognition;
   });
 
@@ -202,6 +253,7 @@ describe('AiAssistant', () => {
       />,
     );
     await user.click(screen.getByRole('button', { name: 'Start voice input' }));
+    expect(recorder.start).toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Stop recording' }));
     await waitFor(() => {
       expect(api.upload).toHaveBeenCalledWith('/jobs/ai/transcribe', expect.any(FormData));
