@@ -10,7 +10,9 @@ const express = require('express');
 const {
   requireOffice, requireAdmin, forbidStaffPdfs, ROLES,
 } = require('../auth');
-const { STAFF_JOB_ATTRS, toPublicStaffJob, omitFinancial, FINANCIAL_KEYS } = require('../staffView');
+const {
+  STAFF_JOB_ATTRS, toPublicStaffJob, omitFinancial, FINANCIAL_KEYS, stripStaffFinancialText,
+} = require('../staffView');
 
 function mockRes() {
   return { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };
@@ -150,6 +152,25 @@ describe('staff view allowlist (requirement 1.5)', () => {
     });
     expect(pub.variations).toBeUndefined();
     expect(pub.value).toBeUndefined();
+  });
+
+  test('strips currency amounts from free text so task copy cannot leak a quote total', () => {
+    expect(stripStaffFinancialText(
+      'Victoria Tunney accepted quote Q-2026-0018 (£1,895.00). Job needs lads and dates.',
+    )).toBe('Victoria Tunney accepted quote Q-2026-0018. Job needs lads and dates.');
+    expect(stripStaffFinancialText('Quote GBP 2400.50 ready')).toBe('Quote ready');
+    expect(toPublicStaffJob({
+      id: 1,
+      title: 'Re-roof £12,000',
+      description: 'Scope only (£1,895.00)',
+      notes: 'Side gate',
+      value: 12000,
+    })).toEqual({
+      id: 1,
+      title: 'Re-roof',
+      description: 'Scope only',
+      notes: 'Side gate',
+    });
   });
 
   test('omitFinancial strips cost_rate, labour_cost, and hourly_cost from operative payloads (requirement 1.8)', () => {

@@ -556,7 +556,7 @@ async function createJobFromAcceptedQuote(quote, customer, acceptedExtras) {
   await ensureTask({
     ruleKey: `schedule_job:job:${job.id}`,
     title: `Schedule job - ${quote.title}`,
-    detail: `${customer.name} accepted quote ${quote.ref} (${money(jobValue)}). Job needs lads and dates.`,
+    detail: `${customer.name} accepted quote ${quote.ref}. Job needs lads and dates.`,
     priority: 'high',
     entityType: 'job',
     entityId: job.id,

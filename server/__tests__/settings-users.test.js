@@ -340,9 +340,9 @@ describe('POST /api/settings/users welcome email', () => {
     expect(res.body).toEqual({ id: 99, emailed: true });
     expect(email.send).toHaveBeenCalledWith(
       'test@example.com',
-      'Your Paul Douglas Roofing account',
+      'You have been invited to P Douglas',
       expect.objectContaining({
-        body: expect.stringContaining('Temporary password: password123'),
+        body: expect.stringMatching(/You have been invited to P Douglas[\s\S]*Temporary password: password123/),
         actionLabel: 'Sign in',
       }),
     );
@@ -362,7 +362,7 @@ describe('POST /api/settings/users/:id/reset-password', () => {
     expect(save).toHaveBeenCalled();
     expect(email.send).toHaveBeenCalledWith(
       'jamie@example.com',
-      'Reset your password',
+      'Reset your P Douglas password',
       expect.objectContaining({ actionLabel: 'Reset password' }),
     );
     expect(SecurityEvent.create).toHaveBeenCalledWith(expect.objectContaining({

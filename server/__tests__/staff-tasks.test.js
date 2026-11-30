@@ -101,6 +101,32 @@ describe('GET /api/staff/tasks (requirement 12.3)', () => {
     expect(res.body.tasks[0].lead_id).toBeUndefined();
     expect(res.body.tasks[0].entity_id).toBeUndefined();
   });
+
+  test('strips quote totals from assigned schedule-job task details', async () => {
+    TaskAssignee.findAll.mockResolvedValue([{ task_id: 91 }]);
+    Task.findAll.mockResolvedValue([{
+      entity_type: 'job',
+      entity_id: 8,
+      toJSON: () => ({
+        id: 91,
+        title: 'Schedule job - 37 South Parade',
+        detail: 'Victoria Tunney accepted quote Q-2026-0018 (£1,895.00). Job needs lads and dates.',
+        due_date: null,
+        priority: 'high',
+        status: 'open',
+        type: 'system',
+        entity_type: 'job',
+        entity_id: 8,
+        assignees: [{ id: 3, name: 'Daley Armitage', role: 'STAFF' }],
+      }),
+    }]);
+    const res = await request(app).get('/api/staff/tasks?status=open');
+    expect(res.status).toBe(200);
+    expect(res.body.tasks[0].detail).toBe(
+      'Victoria Tunney accepted quote Q-2026-0018. Job needs lads and dates.',
+    );
+    expect(JSON.stringify(res.body)).not.toMatch(/£|1,895|1895/);
+  });
 });
 
 describe('PUT /api/staff/tasks/:id', () => {

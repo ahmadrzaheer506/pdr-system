@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Bell, Inbox, FileText, CalendarDays, Receipt, CheckSquare,
-  PlaneTakeoff, UserPlus, UserMinus, CheckCircle2, XCircle, Mail,
+  PlaneTakeoff, UserPlus, UserMinus, CheckCircle2, XCircle, Mail, MessageCircle,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { PageLoading, useToast, Toast } from './ui.jsx';
@@ -17,6 +17,7 @@ const KIND_META = {
   holiday_declined: { hint: 'When your holiday request is declined.', Icon: XCircle },
   crew_added: { hint: 'When you are put on a job.', Icon: UserPlus },
   crew_removed: { hint: 'When you are taken off a job.', Icon: UserMinus },
+  team_chat: { hint: 'When someone posts in Team Chat. On by default so the crew does not miss messages.', Icon: MessageCircle },
 };
 
 function PrefToggle({ checked, onChange, label, caption, compact }) {

@@ -376,10 +376,11 @@ describe('POST /api/auth/forgot-password (requirement 1.7)', () => {
     expect(user.password_reset_expires.getTime()).toBeGreaterThan(Date.now());
     expect(email.send).toHaveBeenCalledWith(
       'paul@pauldouglasroofing.co.uk',
-      'Reset your password',
+      'Reset your P Douglas password',
       expect.objectContaining({
         actionUrl: expect.stringContaining('/reset-password?token='),
         actionLabel: 'Reset password',
+        body: expect.stringContaining('reset your P Douglas password'),
       }),
     );
     expect(SecurityEvent.create).toHaveBeenCalledWith(expect.objectContaining({

@@ -1055,7 +1055,7 @@ async function main() {
       type: 'system',
       rule_key: `schedule_job:job:${porchJob}`,
       title: 'Schedule job - Porch roof rebuild',
-      detail: `Helen Ackroyd accepted quote ${q.ref} (${money(porchValue)}). Job needs lads and dates.`,
+      detail: `Helen Ackroyd accepted quote ${q.ref}. Job needs lads and dates.`,
       priority: 'high',
       status: 'open',
       entity_type: 'job',

@@ -17,6 +17,7 @@ const OFFICE_IN_APP_KINDS = Object.freeze([
   'holiday_submitted',
   'crew_added',
   'crew_removed',
+  'team_chat',
 ]);
 
 const STAFF_IN_APP_KINDS = Object.freeze([
@@ -26,14 +27,16 @@ const STAFF_IN_APP_KINDS = Object.freeze([
   'task_reminder',
   'holiday_approved',
   'holiday_declined',
+  'team_chat',
 ]);
 
 function kindsForRole(role) {
   return role === ROLES.STAFF ? [...STAFF_IN_APP_KINDS] : [...OFFICE_IN_APP_KINDS];
 }
 
-/** Field staff are notified of assigned visits unless they turn this off. */
+/** Field staff get visit assignment and Team Chat on unless they turn them off. */
 function defaultInAppOn(kind, role) {
+  if (kind === 'team_chat') return true;
   return role === ROLES.STAFF && kind === 'visit_booked';
 }
 

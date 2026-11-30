@@ -811,6 +811,19 @@ describe('protected first administrator migration', () => {
   });
 });
 
+describe('Team Chat notification kind migration', () => {
+  test('widens notifications_kind_check to include team_chat', async () => {
+    const rawSql = [];
+    const queryInterface = {
+      sequelize: { query: async (sql) => { rawSql.push(sql); } },
+    };
+    const migration = require('../migrations/20261130120000-notification-team-chat');
+    await migration.up(queryInterface);
+    expect(rawSql.some((s) => /DROP CONSTRAINT IF EXISTS notifications_kind_check/.test(s))).toBe(true);
+    expect(rawSql.some((s) => /team_chat/.test(s) && /notifications_kind_check/.test(s))).toBe(true);
+  });
+});
+
 describe('QuickBooks estimates and attachables migration', () => {
   test('adds quote estimate ids and PDF attachable columns', async () => {
     const added = [];

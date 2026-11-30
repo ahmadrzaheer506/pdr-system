@@ -44,7 +44,7 @@ export default function AppHeader({
 
   useEffect(() => {
     loadNotifications();
-    const timer = setInterval(loadNotifications, 60000);
+    const timer = setInterval(loadNotifications, 15000);
     return () => clearInterval(timer);
   }, [loadNotifications]);
 

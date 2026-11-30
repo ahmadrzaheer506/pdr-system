@@ -11,6 +11,9 @@ describe('notificationPrefs (requirement 13.2)', () => {
     expect(wantsInApp({}, 'visit_booked', 'STAFF')).toBe(true);
     expect(wantsInApp({ in_app: { visit_booked: false } }, 'visit_booked', 'STAFF')).toBe(false);
     expect(wantsInApp({}, 'visit_booked', 'OFFICE')).toBe(false);
+    expect(wantsInApp({}, 'team_chat', 'STAFF')).toBe(true);
+    expect(wantsInApp({}, 'team_chat', 'OFFICE')).toBe(true);
+    expect(wantsInApp({ in_app: { team_chat: false } }, 'team_chat', 'STAFF')).toBe(false);
     expect(wantsEmail({ email: { crew_added: true } }, 'crew_added', 'OFFICE')).toBe(false);
     expect(wantsEmail({ email: { crew_added: true } }, 'crew_added', 'STAFF')).toBe(true);
   });
@@ -29,10 +32,11 @@ describe('notificationPrefs (requirement 13.2)', () => {
   });
 
   test('staff kinds include crew email; office kinds do not', () => {
-    expect(kindsForRole('STAFF')).toEqual(expect.arrayContaining(['crew_added', 'holiday_approved', 'visit_booked']));
-    expect(kindsForRole('OFFICE')).toEqual(expect.arrayContaining(['new_enquiry', 'holiday_submitted']));
+    expect(kindsForRole('STAFF')).toEqual(expect.arrayContaining(['crew_added', 'holiday_approved', 'visit_booked', 'team_chat']));
+    expect(kindsForRole('OFFICE')).toEqual(expect.arrayContaining(['new_enquiry', 'holiday_submitted', 'team_chat']));
     expect(emptyPrefs('STAFF').email).toEqual({ crew_added: false, crew_removed: false });
     expect(emptyPrefs('STAFF').in_app.visit_booked).toBe(true);
+    expect(emptyPrefs('STAFF').in_app.team_chat).toBe(true);
     expect(emptyPrefs('STAFF').in_app.crew_added).toBe(false);
     expect(catalog('OFFICE', { new_enquiry: 'New enquiry' }).find((k) => k.id === 'new_enquiry').email).toBe(false);
     expect(catalog('STAFF', { crew_added: 'Assigned' }).find((k) => k.id === 'crew_added').email).toBe(true);

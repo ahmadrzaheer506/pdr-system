@@ -11,9 +11,9 @@ async function issueResetEmail(user) {
   user.password_reset_expires = expires;
   await user.save();
   const firstName = String(user.name || 'there').split(' ')[0];
-  await email.send(user.email, 'Reset your password', {
+  await email.send(user.email, 'Reset your P Douglas password', {
     greeting: `Hi ${firstName},`,
-    body: 'We received a request to reset your Paul Douglas Roofing password. This link is valid for 1 hour.',
+    body: 'We received a request to reset your P Douglas password. This link is valid for 1 hour.',
     actionUrl: resetLink(token),
     actionLabel: 'Reset password',
     note: 'If you did not ask for this, you can ignore this email and your password will stay the same.',
@@ -25,10 +25,10 @@ async function issueResetEmail(user) {
  */
 async function sendWelcomeCredentials({ name, email: to, password }) {
   const firstName = String(name || 'there').split(' ')[0];
-  await email.send(to, 'Your Paul Douglas Roofing account', {
+  await email.send(to, 'You have been invited to P Douglas', {
     greeting: `Hi ${firstName},`,
-    title: 'Your account is ready',
-    body: `An administrator created a Paul Douglas Roofing CRM account for you.\n\nEmail: ${to}\nTemporary password: ${password}\n\nSign in with these details, then change your password from your profile.`,
+    title: 'You have been invited to P Douglas',
+    body: `You have been invited to P Douglas.\n\nEmail: ${to}\nTemporary password: ${password}\n\nSign in with these details, then change your password from your profile.`,
     actionUrl: `${spaOrigin()}/login`,
     actionLabel: 'Sign in',
     note: 'Keep this email private. You can change the password after you sign in.',

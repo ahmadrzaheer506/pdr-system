@@ -13,7 +13,7 @@ jest.mock('../integrations/email', () => ({
 const { Notification, User } = require('../models');
 const email = require('../integrations/email');
 const {
-  hrefFor, titleFor, createNotifications, notifyOffice, KIND_TITLES,
+  hrefFor, titleFor, createNotifications, notifyOffice, KIND_TITLES, serialize,
 } = require('../notifications');
 
 function staff(id, prefs) {
@@ -40,7 +40,7 @@ describe('notifications helper (requirement 13.1 / 13.2)', () => {
     expect(Object.keys(KIND_TITLES).sort()).toEqual([
       'crew_added', 'crew_removed', 'holiday_approved', 'holiday_declined',
       'holiday_submitted', 'invoice_overdue', 'new_enquiry', 'quote_accepted',
-      'task_reminder', 'visit_booked',
+      'task_reminder', 'team_chat', 'visit_booked',
     ].sort());
   });
 
@@ -60,6 +60,17 @@ describe('notifications helper (requirement 13.1 / 13.2)', () => {
       .toBe('/staff/visits/50');
     expect(hrefFor({ kind: 'visit_booked', entity_type: 'customer', entity_id: 9 }, 'OFFICE'))
       .toBe('/leads/9');
+    expect(hrefFor({ kind: 'team_chat' }, 'STAFF')).toBe('/staff/chat');
+    expect(hrefFor({ kind: 'team_chat' }, 'OFFICE')).toBe('/chat');
+  });
+
+  test('staff notification messages never include currency amounts', () => {
+    expect(serialize({
+      id: 1, kind: 'crew_added', message: 'Assigned to porch (£1,895.00)', created_at: '2026-09-26',
+    }, 'STAFF').message).toBe('Assigned to porch');
+    expect(serialize({
+      id: 1, kind: 'crew_added', message: 'Assigned to porch (£1,895.00)', created_at: '2026-09-26',
+    }, 'OFFICE').message).toContain('£1,895.00');
   });
 
   test('notifies field staff of an assigned visit unless they turned it off', async () => {

@@ -25,6 +25,24 @@ const FINANCIAL_KEYS = new Set([
   'variations',
 ]);
 
+const STAFF_TEXT_MONEY = /(?:£|GBP)\s*[\d,]+(?:\.\d{1,2})?/gi;
+
+/**
+ * Strip currency amounts from free-text so field staff never see quote or job value
+ * even when office copy (task details, notes) still contains a figure.
+ * @param {unknown} value
+ * @returns {unknown}
+ */
+function stripStaffFinancialText(value) {
+  if (typeof value !== 'string' || !value) return value;
+  return value
+    .replace(STAFF_TEXT_MONEY, '')
+    .replace(/\s*\(\s*\)/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([,.;:])/g, '$1')
+    .trim();
+}
+
 /**
  * @param {Record<string, unknown>} job
  * @returns {Record<string, unknown>}
@@ -33,6 +51,9 @@ function toPublicStaffJob(job) {
   const out = {};
   for (const key of STAFF_JOB_RESPONSE_KEYS) {
     if (job[key] !== undefined) out[key] = job[key];
+  }
+  for (const key of ['title', 'description', 'notes']) {
+    if (typeof out[key] === 'string') out[key] = stripStaffFinancialText(out[key]);
   }
   return out;
 }
@@ -52,6 +73,7 @@ module.exports = {
   STAFF_JOB_ATTRS,
   STAFF_JOB_RESPONSE_KEYS,
   FINANCIAL_KEYS,
+  stripStaffFinancialText,
   toPublicStaffJob,
   omitFinancial,
 };

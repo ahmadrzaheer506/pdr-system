@@ -100,6 +100,8 @@ describe('GET/PUT /api/notifications/preferences (requirement 13.2)', () => {
     expect(res.status).toBe(200);
     expect(res.body.preferences.in_app.crew_added).toBe(false);
     expect(res.body.preferences.in_app.visit_booked).toBe(true);
+    expect(res.body.preferences.in_app.team_chat).toBe(true);
+    expect(res.body.kinds.find((k) => k.id === 'team_chat')).toBeTruthy();
     expect(res.body.preferences.email.crew_added).toBe(false);
     const crew = res.body.kinds.find((k) => k.id === 'crew_added');
     expect(crew.email).toBe(true);

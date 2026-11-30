@@ -6,7 +6,7 @@ const { Job, Customer, JobDayAssignment, JobMessage, User, HolidayRequest, Times
 const { getSetting, DATA_DIR, todayStr, plain } = require('../db');
 const { requireAuth, asyncHandler } = require('../auth');
 const { ROLES } = require('../roles');
-const { STAFF_JOB_ATTRS, toPublicStaffJob, omitFinancial } = require('../staffView');
+const { STAFF_JOB_ATTRS, toPublicStaffJob, omitFinancial, stripStaffFinancialText } = require('../staffView');
 const { logActivity, setStage } = require('../services/pipeline');
 const jobKit = require('../jobKit');
 const jobFiles = require('../jobFiles');
@@ -65,13 +65,13 @@ function toStaffTask(row, leadMap) {
   const assignees = publicAssignees(o.assignees);
   return {
     id: o.id,
-    title: o.title,
-    detail: o.detail || null,
+    title: stripStaffFinancialText(o.title),
+    detail: o.detail ? stripStaffFinancialText(o.detail) : null,
     due_date: o.due_date || null,
     priority: o.priority,
     status: o.status,
     type: o.type,
-    complete_note: o.complete_note || null,
+    complete_note: o.complete_note ? stripStaffFinancialText(o.complete_note) : null,
     lead_name: o.entity_type === 'customer' && o.entity_id ? (leadMap.get(Number(o.entity_id)) || null) : null,
     assignees,
     assignee_name: assignees.map((a) => a.name).join(', ') || null,
@@ -227,7 +227,7 @@ router.get('/jobs/:id', asyncHandler(async (req, res) => {
     order: [['created_at', 'ASC']],
   })).map((m) => {
     const o = plain(m);
-    return { id: o.id, body: o.body, created_at: o.created_at, user_name: o.User?.name };
+    return { id: o.id, body: stripStaffFinancialText(o.body), created_at: o.created_at, user_name: o.User?.name };
   });
   const job = plain(jb);
   job.customer_name = job.Customer?.name;
@@ -392,12 +392,12 @@ function publicStaffVisit(row) {
   const decorated = visitAssignees.decorateAssignees(o);
   return {
     id: o.id,
-    title: o.title,
+    title: stripStaffFinancialText(o.title),
     start: o.start,
     end: o.end,
     address: o.address,
-    notes: o.notes,
-    complete_note: o.complete_note || '',
+    notes: o.notes ? stripStaffFinancialText(o.notes) : o.notes,
+    complete_note: o.complete_note ? stripStaffFinancialText(o.complete_note) : '',
     visit_type: o.visit_type,
     status: o.status,
     customer_name: o.Customer?.name || null,

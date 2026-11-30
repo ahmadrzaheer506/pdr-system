@@ -24,9 +24,10 @@ const STAFF_PAYLOAD = {
     { id: 'crew_added', title: 'Assigned to a job', in_app: true, email: true },
     { id: 'visit_booked', title: 'Site visit booked', in_app: true, email: false },
     { id: 'task_reminder', title: 'Task reminder', in_app: true, email: false },
+    { id: 'team_chat', title: 'Team Chat', in_app: true, email: false },
   ],
   preferences: {
-    in_app: { crew_added: false, visit_booked: false, task_reminder: false },
+    in_app: { crew_added: false, visit_booked: false, task_reminder: false, team_chat: true },
     email: { crew_added: false, crew_removed: false },
   },
 };
@@ -83,5 +84,13 @@ describe('NotificationPrefsForm (requirement 13.2)', () => {
     const visit = await screen.findByRole('checkbox', { name: /site visit booked in-app/i });
     expect(visit).not.toBeChecked();
     expect(screen.getByText(/when a site visit is booked, or when you are assigned to one/i)).toBeInTheDocument();
+  });
+
+  it('shows Team Chat in-app on by default for staff', async () => {
+    api.get.mockResolvedValue(STAFF_PAYLOAD);
+    render(<NotificationPrefsForm />);
+    const chat = await screen.findByRole('checkbox', { name: /team chat in-app/i });
+    expect(chat).toBeChecked();
+    expect(screen.getByText(/when someone posts in team chat/i)).toBeInTheDocument();
   });
 });

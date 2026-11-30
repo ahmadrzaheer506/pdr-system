@@ -11,6 +11,7 @@ const { todayStr } = require('./db');
 const { ROLES } = require('./roles');
 const email = require('./integrations/email');
 const { EMAIL_KINDS, wantsInApp, wantsEmail } = require('./notificationPrefs');
+const { stripStaffFinancialText } = require('./staffView');
 
 const KINDS = Object.freeze([
   'crew_added',
@@ -23,6 +24,7 @@ const KINDS = Object.freeze([
   'holiday_submitted',
   'holiday_approved',
   'holiday_declined',
+  'team_chat',
 ]);
 
 const KIND_TITLES = Object.freeze({
@@ -36,6 +38,7 @@ const KIND_TITLES = Object.freeze({
   holiday_submitted: 'Holiday request',
   holiday_approved: 'Holiday approved',
   holiday_declined: 'Holiday declined',
+  team_chat: 'Team Chat',
 });
 
 function titleFor(kind) {
@@ -85,6 +88,8 @@ function hrefFor(row, role) {
     case 'holiday_approved':
     case 'holiday_declined':
       return '/staff/holidays';
+    case 'team_chat':
+      return staff ? '/staff/chat' : '/chat';
     default:
       return null;
   }
@@ -92,11 +97,12 @@ function hrefFor(row, role) {
 
 function serialize(row, role) {
   const o = typeof row.toJSON === 'function' ? row.toJSON() : { ...row };
+  const staff = role === ROLES.STAFF;
   return {
     id: o.id,
     kind: o.kind,
     title: titleFor(o.kind),
-    message: o.message,
+    message: staff ? stripStaffFinancialText(o.message) : o.message,
     job_id: o.job_id || null,
     work_date: o.work_date || null,
     entity_type: o.entity_type || null,

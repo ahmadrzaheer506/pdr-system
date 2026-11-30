@@ -562,8 +562,13 @@ describe('quote revisions and extras on accept (requirement 6.5)', () => {
       status: 'accepted',
       accepted_optional_extras: [{ description: 'Velux', amount: 640 }],
     }));
-    const { resolveQuoteFollowupTask } = require('../services/taskEngine');
+    const { resolveQuoteFollowupTask, ensureTask } = require('../services/taskEngine');
     expect(resolveQuoteFollowupTask).toHaveBeenCalledWith(20);
+    expect(ensureTask).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Schedule job - Re-roof',
+      detail: 'Dave accepted quote Q-2026-0020. Job needs lads and dates.',
+    }));
+    expect(JSON.stringify(ensureTask.mock.calls)).not.toMatch(/£|1840|1200/);
   });
 
   test('accepting without create_job marks won and does not create a job', async () => {
