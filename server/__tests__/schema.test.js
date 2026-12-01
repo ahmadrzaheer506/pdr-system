@@ -811,6 +811,52 @@ describe('protected first administrator migration', () => {
   });
 });
 
+describe('conversation email channel migration', () => {
+  test('widens whatsapp_threads_channel_check to include email', async () => {
+    const rawSql = [];
+    const queryInterface = {
+      sequelize: { query: async (sql) => { rawSql.push(sql); } },
+    };
+    const migration = require('../migrations/20261201200000-conversation-email');
+    await migration.up(queryInterface);
+    expect(rawSql.some((s) => /DROP CONSTRAINT IF EXISTS whatsapp_threads_channel_check/.test(s))).toBe(true);
+    expect(rawSql.some((s) => /whatsapp_threads_channel_check/.test(s) && /email/.test(s))).toBe(true);
+  });
+});
+
+describe('conversation channel migration', () => {
+  test('adds channel on whatsapp_threads for Facebook and SMS', async () => {
+    const cols = {};
+    const rawSql = [];
+    const queryInterface = {
+      describeTable: async () => cols,
+      addColumn: async (table, name, def) => { cols[name] = def; },
+      sequelize: { query: async (sql) => { rawSql.push(sql); } },
+    };
+    const migration = require('../migrations/20261201190000-conversation-channel');
+    await migration.up(queryInterface, Sequelize);
+    expect(cols.channel.defaultValue).toBe('whatsapp');
+    expect(rawSql.some((s) => /whatsapp_threads_channel_phone/.test(s))).toBe(true);
+  });
+});
+
+describe('WhatsApp inbox migration', () => {
+  test('creates thread tables and widens notifications_kind_check', async () => {
+    const tables = {};
+    const rawSql = [];
+    const queryInterface = {
+      createTable: async (name, cols) => { tables[name] = cols; },
+      addIndex: async () => {},
+      sequelize: { query: async (sql) => { rawSql.push(sql); } },
+    };
+    const migration = require('../migrations/20261201180000-whatsapp-inbox');
+    await migration.up(queryInterface, Sequelize);
+    expect(tables.whatsapp_threads.status.defaultValue).toBe('pending');
+    expect(tables.whatsapp_messages.thread_id).toBeTruthy();
+    expect(rawSql.some((s) => /whatsapp_message/.test(s) && /notifications_kind_check/.test(s))).toBe(true);
+  });
+});
+
 describe('Team Chat notification kind migration', () => {
   test('widens notifications_kind_check to include team_chat', async () => {
     const rawSql = [];

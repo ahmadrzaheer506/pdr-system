@@ -54,9 +54,40 @@ async function all(userId) {
   ];
 }
 
+/** Messages-screen mapping: conversation channel → integration card. */
+const INBOX_CHANNEL_INTEGRATION = Object.freeze({
+  whatsapp: 'whatsapp',
+  facebook: 'facebook',
+  sms: 'telephony',
+  email: 'email',
+});
+
+const INBOX_CHANNEL_NAMES = Object.freeze({
+  whatsapp: 'WhatsApp',
+  facebook: 'Facebook',
+  sms: 'SMS',
+  email: 'Email',
+});
+
+async function inboxConnections(userId) {
+  const rows = await all(userId);
+  const byId = Object.fromEntries(rows.map((row) => [row.id, row]));
+  const out = {};
+  for (const [channel, integrationId] of Object.entries(INBOX_CHANNEL_INTEGRATION)) {
+    const row = byId[integrationId] || {};
+    out[channel] = {
+      connected: !!row.connected,
+      mode: row.mode || 'simulated',
+      name: INBOX_CHANNEL_NAMES[channel],
+      detail: row.detail || '',
+    };
+  }
+  return out;
+}
+
 async function recentEvents(limit = 50) {
   const rows = await IntegrationEvent.findAll({ order: [['id', 'DESC']], limit });
   return plain(rows);
 }
 
-module.exports = { all, recentEvents };
+module.exports = { all, recentEvents, inboxConnections, INBOX_CHANNEL_INTEGRATION };

@@ -211,7 +211,7 @@ async function matchCustomer({ phone, email: em }) {
  * `forceNewLead` always opens a new inbox row (office Log enquiry). Webhooks omit it
  * so further messages on an open NEW enquiry stay on the same lead.
  */
-async function ingestInbound({ source, channel = null, name = null, phone = null, email: em = null, address = null, body = '', subject = null, meta: meta_ = {}, createLead = true, forceNewLead = false, ownerId = null, customerId: knownId = null, phone_type = null, email_type = null, postcode = null, customer_type = null, company_name = null, vat_number = null }) {
+async function ingestInbound({ source, channel = null, name = null, phone = null, email: em = null, address = null, body = '', subject = null, meta: meta_ = {}, createLead = true, recordMessage = true, forceNewLead = false, ownerId = null, customerId: knownId = null, phone_type = null, email_type = null, postcode = null, customer_type = null, company_name = null, vat_number = null }) {
   channel = channel || (source === 'facebook_lead' ? 'facebook' : source);
   let matched = true;
   let customerId = knownId == null || knownId === '' ? null : Number(knownId);
@@ -282,7 +282,7 @@ async function ingestInbound({ source, channel = null, name = null, phone = null
   }
 
   let messageId = null;
-  if (body) {
+  if (recordMessage && body) {
     const created = await Message.create({
       customer_id: customerId,
       direction: 'in',

@@ -220,6 +220,45 @@ function isFatalGraphError(err) {
   return FATAL_GRAPH_CODES.has(err && err.graphCode);
 }
 
+const INBOUND_MEDIA_TYPES = new Set(['image', 'sticker', 'video', 'audio', 'document']);
+
+/** Media id Meta sends on inbound image/document (not the file bytes). */
+function inboundMediaRef(msg) {
+  if (!msg || !INBOUND_MEDIA_TYPES.has(msg.type)) return null;
+  const node = msg[msg.type];
+  if (!node || typeof node !== 'object' || !node.id) return null;
+  return {
+    type: msg.type,
+    id: String(node.id),
+    mime: node.mime_type || null,
+    filename: node.filename || null,
+    caption: node.caption ? String(node.caption) : null,
+  };
+}
+
+/**
+ * Download Cloud API media: GET /{id} for a short-lived URL, then GET that URL with the token.
+ * @param {string} mediaId
+ * @returns {Promise<{ buffer: Buffer, mime: string }>}
+ */
+async function downloadMedia(mediaId) {
+  requireLive();
+  const token = process.env.WHATSAPP_ACCESS_TOKEN;
+  const headers = { Authorization: `Bearer ${token}` };
+  const metaRes = await fetch(`${GRAPH}/${encodeURIComponent(String(mediaId))}`, { headers });
+  const meta = await metaRes.json().catch(() => ({}));
+  if (!metaRes.ok || !meta.url) {
+    const err = new Error((meta.error && meta.error.message) || 'Could not fetch WhatsApp media');
+    err.graphCode = meta.error && meta.error.code;
+    throw err;
+  }
+  const bin = await fetch(meta.url, { headers });
+  if (!bin.ok) throw new Error(`WhatsApp media download failed (${bin.status})`);
+  const buffer = Buffer.from(await bin.arrayBuffer());
+  const mime = meta.mime_type || bin.headers.get('content-type') || 'application/octet-stream';
+  return { buffer, mime: String(mime).split(';')[0].trim() };
+}
+
 /**
  * True if the customer messaged us on WhatsApp within the last 24h -
  * inside Meta's customer-service window, so free-form text is allowed.
@@ -296,6 +335,8 @@ module.exports = {
   templateLanguages,
   ensureAppSubscription,
   insideServiceWindow,
+  inboundMediaRef,
+  downloadMedia,
   waNumber,
   status,
 };

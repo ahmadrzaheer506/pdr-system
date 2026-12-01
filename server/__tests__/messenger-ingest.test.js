@@ -109,4 +109,20 @@ describe('ingestInbound leads (requirement 3.3)', () => {
       email_id: 4,
     }));
   });
+
+  test('recordMessage false still creates a lead but skips the conversation row', async () => {
+    Lead.findOne.mockResolvedValue(null);
+    const result = await ingestInbound({
+      source: 'whatsapp',
+      customerId: 9,
+      name: 'Luigi',
+      body: 'Need the roof covering',
+      forceNewLead: true,
+      recordMessage: false,
+    });
+    expect(Lead.create).toHaveBeenCalled();
+    expect(Message.create).not.toHaveBeenCalled();
+    expect(result.leadId).toBe(41);
+    expect(result.messageId).toBeNull();
+  });
 });

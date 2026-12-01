@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard, Inbox, Kanban, Users, Calendar, CalendarDays, FileText, Briefcase, Receipt, CheckSquare,
-  MessageSquare, Settings, X, PlaneTakeoff, Clock, BarChart3,
+  MessageSquare, MessageCircle, Settings, X, PlaneTakeoff, Clock, BarChart3,
 } from 'lucide-react';
 import BrandLogo from './BrandLogo.jsx';
 import AppHeader from './AppHeader.jsx';
@@ -12,6 +12,7 @@ const NAV_SECTIONS = [
     header: 'OVERVIEW',
     items: [
       { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
+      { to: '/messages', label: 'Messages', icon: MessageCircle },
       { to: '/inbox', label: 'Lead Inbox', icon: Inbox },
     ],
   },

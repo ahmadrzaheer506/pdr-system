@@ -1,7 +1,16 @@
 jest.mock('../models', () => ({
   logIntegrationEvent: jest.fn().mockResolvedValue(undefined),
   Lead: { update: jest.fn().mockResolvedValue([1]) },
+  Message: { update: jest.fn().mockResolvedValue([1]) },
 }));
+jest.mock('../integrations/whatsapp', () => {
+  const actual = jest.requireActual('../integrations/whatsapp');
+  return {
+    ...actual,
+    isConfigured: jest.fn(() => false),
+    downloadMedia: jest.fn(),
+  };
+});
 jest.mock('../customerFiles', () => {
   const actual = jest.requireActual('../customerFiles');
   return {
@@ -12,6 +21,11 @@ jest.mock('../customerFiles', () => {
   };
 });
 jest.mock('../services/messenger', () => ({ ingestInbound: jest.fn() }));
+jest.mock('../services/whatsappInbox', () => ({
+  ingestWhatsAppMessage: jest.fn(),
+  ingestChannelMessage: jest.fn(),
+  attachInboundMedia: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock('../services/whatsappDelivery', () => ({
   applyWhatsAppMessageStatuses: jest.fn().mockResolvedValue(undefined),
 }));
@@ -31,9 +45,13 @@ const crypto = require('crypto');
 const request = require('supertest');
 const express = require('express');
 const { ingestInbound } = require('../services/messenger');
+const { ingestWhatsAppMessage, ingestChannelMessage, attachInboundMedia } = require('../services/whatsappInbox');
 const { applyWhatsAppMessageStatuses } = require('../services/whatsappDelivery');
 const notes = require('../customerNotes');
 const meta = require('../integrations/meta');
+const whatsapp = require('../integrations/whatsapp');
+const customerFiles = require('../customerFiles');
+const { Message } = require('../models');
 const webhooks = require('../routes/webhooks');
 
 const app = express();
@@ -60,8 +78,12 @@ describe('inbound webhooks (requirement 3.2)', () => {
     delete process.env.MAILGUN_FROM;
     delete process.env.MAILGUN_BCC;
     ingestInbound.mockResolvedValue({ customerId: 1, leadId: 2, messageId: 3, matched: false });
+    ingestWhatsAppMessage.mockResolvedValue({ threadId: 8, messageId: 9, customerId: null, leadId: null });
+    ingestChannelMessage.mockResolvedValue({ threadId: 8, messageId: 9, customerId: null, leadId: null });
     meta.fetchLeadgen.mockResolvedValue(null);
     meta.fetchProfileName.mockResolvedValue(null);
+    whatsapp.isConfigured.mockReturnValue(false);
+    whatsapp.downloadMedia.mockReset();
   });
 
   afterEach(() => {
@@ -79,7 +101,7 @@ describe('inbound webhooks (requirement 3.2)', () => {
     else process.env.MAILGUN_BCC = ORIG_MAILGUN_BCC;
   });
 
-  test('WhatsApp text message becomes an inbox ingest', async () => {
+  test('WhatsApp text message lands in the WhatsApp inbox, not as a lead', async () => {
     const res = await request(app).post('/whatsapp').send({
       entry: [{
         changes: [{
@@ -91,17 +113,16 @@ describe('inbound webhooks (requirement 3.2)', () => {
       }],
     });
     expect(res.status).toBe(200);
-    expect(ingestInbound).toHaveBeenCalledWith({
-      source: 'whatsapp',
-      channel: 'whatsapp',
+    expect(ingestWhatsAppMessage).toHaveBeenCalledWith({
       name: 'Dave Whitfield',
       phone: '+447911223344',
       body: 'Leak in the bedroom',
       meta: expect.objectContaining({ type: 'text' }),
     });
+    expect(ingestInbound).not.toHaveBeenCalled();
   });
 
-  test('ingests every inbound WhatsApp message in the payload as a new enquiry', async () => {
+  test('ingests every inbound WhatsApp message in the payload without creating a lead', async () => {
     const res = await request(app).post('/whatsapp').send({
       entry: [{
         changes: [{
@@ -116,17 +137,53 @@ describe('inbound webhooks (requirement 3.2)', () => {
       }],
     });
     expect(res.status).toBe(200);
-    expect(ingestInbound).toHaveBeenCalledTimes(2);
-    expect(ingestInbound).toHaveBeenNthCalledWith(1, expect.objectContaining({
-      source: 'whatsapp',
+    expect(ingestWhatsAppMessage).toHaveBeenCalledTimes(2);
+    expect(ingestWhatsAppMessage).toHaveBeenNthCalledWith(1, expect.objectContaining({
       phone: '+447700900111',
       body: 'Roof leaking',
     }));
-    expect(ingestInbound).toHaveBeenNthCalledWith(2, expect.objectContaining({
-      source: 'whatsapp',
+    expect(ingestWhatsAppMessage).toHaveBeenNthCalledWith(2, expect.objectContaining({
       phone: '+447700900111',
       body: 'Photo of the leak',
     }));
+    expect(ingestInbound).not.toHaveBeenCalled();
+  });
+
+  test('inbound image without a caption is stored as Photo, not a placeholder', async () => {
+    const res = await request(app).post('/whatsapp').send({
+      entry: [{
+        changes: [{
+          value: {
+            messages: [{ from: '447700900111', type: 'image', image: { id: 'media-99' } }],
+            contacts: [{ profile: { name: 'New Customer' } }],
+          },
+        }],
+      }],
+    });
+    expect(res.status).toBe(200);
+    expect(ingestWhatsAppMessage).toHaveBeenCalledWith(expect.objectContaining({
+      body: 'Photo',
+      meta: expect.objectContaining({ type: 'image', media_id: 'media-99' }),
+    }));
+    expect(attachInboundMedia).toHaveBeenCalled();
+  });
+
+  test('attaches inbound WhatsApp media after the chat is stored', async () => {
+    const res = await request(app).post('/whatsapp').send({
+      entry: [{
+        changes: [{
+          value: {
+            messages: [{ from: '447700900111', type: 'image', image: { id: 'media-99', mime_type: 'image/jpeg' } }],
+            contacts: [{ profile: { name: 'New Customer' } }],
+          },
+        }],
+      }],
+    });
+    expect(res.status).toBe(200);
+    expect(attachInboundMedia).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'image', image: expect.objectContaining({ id: 'media-99' }) }),
+      expect.objectContaining({ threadId: 8, messageId: 9 }),
+    );
   });
 
   test('WhatsApp delivery statuses are applied to the outbound message', async () => {
@@ -144,20 +201,21 @@ describe('inbound webhooks (requirement 3.2)', () => {
     expect(ingestInbound).not.toHaveBeenCalled();
   });
 
-  test('Facebook Page message becomes an inbox ingest', async () => {
+  test('Facebook Page message lands in Messages, not as a lead', async () => {
     const res = await request(app).post('/facebook').send({
       entry: [{
         messaging: [{ sender: { id: 'psid-1' }, message: { text: 'Need a quote' } }],
       }],
     });
     expect(res.status).toBe(200);
-    expect(ingestInbound).toHaveBeenCalledWith({
-      source: 'facebook',
+    expect(ingestChannelMessage).toHaveBeenCalledWith({
       channel: 'facebook',
       name: 'Facebook contact',
+      phone: 'psid-1',
       body: 'Need a quote',
       meta: { psid: 'psid-1' },
     });
+    expect(ingestInbound).not.toHaveBeenCalled();
   });
 
   test('Lead Ad webhook creates a customer + NEW lead from the payload when Graph is empty', async () => {
@@ -219,14 +277,14 @@ describe('inbound webhooks (requirement 3.2)', () => {
         'body-plain': 'Please call\n--\nsent from phone',
       });
     expect(res.status).toBe(200);
-    expect(ingestInbound).toHaveBeenCalledWith({
-      source: 'email',
+    expect(ingestChannelMessage).toHaveBeenCalledWith({
       channel: 'email',
       name: 'Priya Nair',
-      email: 'priya@example.co.uk',
-      subject: 'Roof quote',
-      body: 'Please call',
+      phone: 'priya@example.co.uk',
+      body: 'Roof quote\n\nPlease call',
+      meta: { email: 'priya@example.co.uk', subject: 'Roof quote' },
     });
+    expect(ingestInbound).not.toHaveBeenCalled();
   });
 
   test('skips inbound ingest for a BCC copy of our own outbound mail', async () => {
@@ -241,6 +299,7 @@ describe('inbound webhooks (requirement 3.2)', () => {
       });
     expect(res.status).toBe(200);
     expect(ingestInbound).not.toHaveBeenCalled();
+    expect(ingestChannelMessage).not.toHaveBeenCalled();
   });
 
   test('inbound email without the secret is rejected', async () => {

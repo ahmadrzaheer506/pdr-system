@@ -18,6 +18,7 @@ const OFFICE_IN_APP_KINDS = Object.freeze([
   'crew_added',
   'crew_removed',
   'team_chat',
+  'whatsapp_message',
 ]);
 
 const STAFF_IN_APP_KINDS = Object.freeze([
@@ -37,6 +38,7 @@ function kindsForRole(role) {
 /** Field staff get visit assignment and Team Chat on unless they turn them off. */
 function defaultInAppOn(kind, role) {
   if (kind === 'team_chat') return true;
+  if (kind === 'whatsapp_message' && role !== ROLES.STAFF) return true;
   return role === ROLES.STAFF && kind === 'visit_booked';
 }
 

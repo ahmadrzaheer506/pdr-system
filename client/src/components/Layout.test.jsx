@@ -52,6 +52,10 @@ describe('office sidebar', () => {
     const reports = screen.getByRole('link', { name: 'Reports' });
     expect(reports).toHaveAttribute('href', '/reports');
     const labels = screen.getAllByRole('link').map((el) => el.textContent.trim());
+    expect(labels.indexOf('Dashboard')).toBeLessThan(labels.indexOf('Messages'));
+    expect(labels.indexOf('Messages')).toBeLessThan(labels.indexOf('Lead Inbox'));
+    expect(labels.indexOf('Lead Inbox')).toBeLessThan(labels.indexOf('Pipeline'));
+    expect(screen.getByRole('link', { name: 'Messages' })).toHaveAttribute('href', '/messages');
     expect(labels.indexOf('Lead Inbox')).toBeLessThan(labels.indexOf('Reports'));
     expect(labels.indexOf('Customers')).toBeLessThan(labels.indexOf('Reports'));
     expect(labels.indexOf('Reports')).toBeLessThan(labels.indexOf('Team Chat'));

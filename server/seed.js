@@ -36,7 +36,7 @@ const TABLES = [
   'invoice_payments', 'invoices',
   'job_variations', 'job_files', 'job_messages', 'job_material_lines', 'job_checklist_items',
   'job_day_assignments', 'job_assignments', 'jobs',
-  'quotes', 'appointment_assignees', 'appointments', 'messages', 'leads', 'holiday_requests', 'team_messages',
+  'quotes', 'appointment_assignees', 'appointments', 'whatsapp_messages', 'whatsapp_threads', 'messages', 'leads', 'holiday_requests', 'team_messages',
   'customer_sites', 'customer_phones', 'customer_emails', 'customer_notes', 'customer_files',
   'customers', 'security_events', 'users', 'settings', 'catalogue_items', 'job_types', 'skills',
 ];

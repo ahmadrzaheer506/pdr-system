@@ -49,8 +49,13 @@ function pickSelectOption(user, label, optionName) {
   ));
 }
 
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+});
+
 describe('Settings staff roles (requirement 1.4)', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/');
     vi.clearAllMocks();
     authState.user = { id: 1, name: 'Paul', role: 'ADMIN' };
     api.get.mockImplementation(async (path) => {

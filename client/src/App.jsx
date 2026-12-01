@@ -14,6 +14,7 @@ import Dashboard from './pages/Dashboard.jsx';
 import Reports from './pages/Reports.jsx';
 import ReportDetail from './pages/ReportDetail.jsx';
 import Inbox from './pages/Inbox.jsx';
+import WhatsAppInbox from './pages/WhatsAppInbox.jsx';
 import Pipeline from './pages/Pipeline.jsx';
 import CustomerDetail from './pages/CustomerDetail.jsx';
 import CustomerRecord from './pages/CustomerRecord.jsx';
@@ -70,6 +71,8 @@ export default function App() {
       <Route path="/reports" element={<OfficeRoute><Reports /></OfficeRoute>} />
       <Route path="/reports/:type" element={<OfficeRoute><ReportDetail /></OfficeRoute>} />
       <Route path="/inbox" element={<OfficeRoute><Inbox /></OfficeRoute>} />
+      <Route path="/messages" element={<OfficeRoute><WhatsAppInbox /></OfficeRoute>} />
+      <Route path="/whatsapp" element={<Navigate to="/messages" replace />} />
       <Route path="/pipeline" element={<OfficeRoute><Pipeline /></OfficeRoute>} />
       <Route path="/customers" element={<OfficeRoute><Customers /></OfficeRoute>} />
       <Route path="/customers/:id" element={<OfficeRoute><CustomerRecord /></OfficeRoute>} />

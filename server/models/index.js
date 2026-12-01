@@ -143,6 +143,48 @@ const Lead = sequelize.define('Lead', {
   email_id: { type: DataTypes.INTEGER },
 }, { tableName: 'leads', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' });
 
+/** Inbound chat (WhatsApp / Facebook / SMS / email) before office convert it to a lead. */
+const WhatsAppThread = sequelize.define('WhatsAppThread', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  channel: {
+    type: DataTypes.TEXT,
+    allowNull: false,
+    defaultValue: 'whatsapp',
+    validate: { isIn: { args: [['whatsapp', 'facebook', 'sms', 'email']], msg: 'Invalid conversation channel' } },
+  },
+  phone: { type: DataTypes.TEXT, allowNull: false },
+  display_phone: { type: DataTypes.TEXT, allowNull: false },
+  display_name: { type: DataTypes.TEXT, allowNull: false },
+  status: {
+    type: DataTypes.TEXT,
+    allowNull: false,
+    defaultValue: 'pending',
+    validate: { isIn: { args: [['pending', 'converted', 'ignored']], msg: 'Invalid conversation status' } },
+  },
+  matched_customer_id: { type: DataTypes.INTEGER },
+  customer_id: { type: DataTypes.INTEGER },
+  lead_id: { type: DataTypes.INTEGER },
+  last_message_at: { type: DataTypes.DATE },
+  last_preview: { type: DataTypes.TEXT },
+  unread_count: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+}, {
+  tableName: 'whatsapp_threads',
+  timestamps: true,
+  createdAt: 'created_at',
+  updatedAt: 'updated_at',
+  indexes: [{ unique: true, fields: ['channel', 'phone'], name: 'whatsapp_threads_channel_phone' }],
+});
+
+const WhatsAppMessage = sequelize.define('WhatsAppMessage', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  thread_id: { type: DataTypes.INTEGER, allowNull: false },
+  direction: { type: DataTypes.TEXT, allowNull: false },
+  body: { type: DataTypes.TEXT, allowNull: false },
+  meta: jsonDefault({}),
+  status: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'received' },
+  user_id: { type: DataTypes.INTEGER },
+}, { tableName: 'whatsapp_messages', timestamps: true, createdAt: 'created_at', updatedAt: false });
+
 const Message = sequelize.define('Message', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   customer_id: { type: DataTypes.INTEGER, allowNull: false },
@@ -599,6 +641,13 @@ CustomerFile.belongsTo(Customer, { foreignKey: 'customer_id' });
 CustomerFile.belongsTo(User, { foreignKey: 'user_id' });
 Customer.hasMany(CustomerFile, { foreignKey: 'customer_id' });
 
+WhatsAppThread.belongsTo(Customer, { foreignKey: 'customer_id' });
+WhatsAppThread.belongsTo(Customer, { foreignKey: 'matched_customer_id', as: 'matchedCustomer' });
+WhatsAppThread.belongsTo(Lead, { foreignKey: 'lead_id' });
+WhatsAppThread.hasMany(WhatsAppMessage, { foreignKey: 'thread_id', as: 'messages' });
+WhatsAppMessage.belongsTo(WhatsAppThread, { foreignKey: 'thread_id' });
+WhatsAppMessage.belongsTo(User, { foreignKey: 'user_id' });
+
 Message.belongsTo(Customer, { foreignKey: 'customer_id' });
 Message.belongsTo(User, { foreignKey: 'user_id' });
 Customer.hasMany(Message, { foreignKey: 'customer_id' });
@@ -722,6 +771,8 @@ module.exports = {
   CustomerNote,
   CustomerFile,
   Lead,
+  WhatsAppThread,
+  WhatsAppMessage,
   Message,
   Appointment,
   AppointmentAssignee,

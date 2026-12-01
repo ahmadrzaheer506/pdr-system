@@ -1,0 +1,472 @@
+/**
+ * Shared inbound chat inbox (WhatsApp, Facebook Messenger, SMS, email).
+ * Office converts a thread to a lead when it is a roofing enquiry.
+ */
+const fs = require('fs');
+const path = require('path');
+const { Op } = require('sequelize');
+const {
+  WhatsAppThread,
+  WhatsAppMessage,
+  Message,
+  Customer,
+  Lead,
+  User,
+} = require('../models');
+const { ingestInbound, matchCustomer } = require('./messenger');
+const whatsapp = require('../integrations/whatsapp');
+const meta = require('../integrations/meta');
+const email = require('../integrations/email');
+
+const INBOX_CHANNELS = Object.freeze(['whatsapp', 'facebook', 'sms', 'email']);
+
+function normalizeChannel(raw) {
+  const channel = String(raw || 'whatsapp').toLowerCase();
+  return INBOX_CHANNELS.includes(channel) ? channel : 'whatsapp';
+}
+const customerFiles = require('../customerFiles');
+const { DATA_DIR, plain } = require('../db');
+const { normalisePhone } = require('../phone');
+const { safeNotify, notifyOffice } = require('../notifications');
+
+const STORE_MIME = Object.freeze({
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'application/pdf': 'pdf',
+});
+
+function displayPhone(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  return s.startsWith('+') ? s : `+${s.replace(/^\+/, '')}`;
+}
+
+function threadPhoneKey(raw) {
+  return normalisePhone(raw) || whatsapp.waNumber(raw) || String(raw || '').replace(/\D/g, '');
+}
+
+function identityKey(channel, raw) {
+  if (channel === 'facebook') return String(raw || '').trim();
+  if (channel === 'email') return email.extractEmail(raw) || String(raw || '').trim().toLowerCase();
+  return threadPhoneKey(raw);
+}
+
+function displayIdentity(channel, raw, name) {
+  if (channel === 'facebook') return String(name || raw || 'Facebook contact').trim();
+  if (channel === 'email') return email.extractEmail(raw) || String(raw || '').trim();
+  return displayPhone(raw);
+}
+
+function matchArgs(channel, shown) {
+  if (channel === 'facebook') return null;
+  if (channel === 'email') return { email: shown };
+  return { phone: shown };
+}
+
+function previewOf(body) {
+  return String(body || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+}
+
+function fallbackBody(body, meta) {
+  const text = String(body || '').trim();
+  if (text) return String(body);
+  const type = meta && typeof meta === 'object' ? String(meta.type || '') : '';
+  const mime = meta && typeof meta === 'object' ? String(meta.mime || '') : '';
+  if (type === 'sticker') return 'Sticker';
+  if (type === 'image' || mime.startsWith('image/')) return 'Photo';
+  return 'Message';
+}
+
+function liveInboxChannels(connections) {
+  if (!connections || typeof connections !== 'object' || !Object.keys(connections).length) return null;
+  return INBOX_CHANNELS.filter((ch) => connections[ch] && connections[ch].connected);
+}
+
+async function matchedCustomerName(customerId) {
+  if (!customerId) return null;
+  const row = await Customer.findByPk(customerId, { attributes: ['id', 'name'] });
+  return row ? { id: row.id, name: row.name } : null;
+}
+
+function serializeThread(row, extras = {}) {
+  const o = plain(row);
+  return {
+    id: o.id,
+    channel: o.channel || 'whatsapp',
+    phone: o.display_phone,
+    name: o.display_name,
+    status: o.status,
+    matched_customer_id: o.matched_customer_id || null,
+    matched_customer_name: extras.matched_customer_name || null,
+    customer_id: o.customer_id || null,
+    lead_id: o.lead_id || null,
+    last_message_at: o.last_message_at,
+    last_preview: o.last_preview,
+    unread_count: o.unread_count || 0,
+    created_at: o.created_at,
+  };
+}
+
+function serializeMessage(row) {
+  const o = plain(row);
+  return {
+    id: o.id,
+    direction: o.direction,
+    body: o.body,
+    meta: o.meta && typeof o.meta === 'object' ? o.meta : {},
+    status: o.status,
+    user_name: o.User?.name || o.user_name || null,
+    created_at: o.created_at,
+  };
+}
+
+async function ingestChannelMessage({ channel = 'whatsapp', name = null, phone = null, body = '', meta = {} }) {
+  const ch = normalizeChannel(channel);
+  const key = identityKey(ch, phone);
+  if (!key) throw new Error('Message has no sender id');
+  const shown = displayIdentity(ch, phone, name);
+  const label = String(name || '').trim() || shown;
+  const storedBody = fallbackBody(body, meta);
+  const snippet = previewOf(storedBody);
+  const match = matchArgs(ch, shown);
+  const matchedId = match ? await matchCustomer(match) : null;
+
+  let thread = await WhatsAppThread.findOne({ where: { channel: ch, phone: key } });
+  if (!thread) {
+    thread = await WhatsAppThread.create({
+      channel: ch,
+      phone: key,
+      display_phone: shown,
+      display_name: label,
+      status: 'pending',
+      matched_customer_id: matchedId,
+      last_message_at: new Date(),
+      last_preview: snippet,
+      unread_count: 1,
+    });
+  } else {
+    const patch = {
+      last_message_at: new Date(),
+      last_preview: snippet,
+      unread_count: thread.status === 'ignored' ? thread.unread_count : (Number(thread.unread_count) || 0) + 1,
+    };
+    if (label && thread.display_name === thread.display_phone) patch.display_name = label;
+    if (matchedId && !thread.matched_customer_id) patch.matched_customer_id = matchedId;
+    await thread.update(patch);
+    await thread.reload();
+  }
+
+  const waMsg = await WhatsAppMessage.create({
+    thread_id: thread.id,
+    direction: 'in',
+    body: storedBody,
+    meta: meta && typeof meta === 'object' ? meta : {},
+    status: 'received',
+  });
+
+  if (thread.status === 'converted' && thread.customer_id) {
+    await ingestInbound({
+      source: ch,
+      channel: ch,
+      name: label,
+      phone: ch === 'facebook' || ch === 'email' ? null : shown,
+      email: ch === 'email' ? shown : undefined,
+      body: storedBody,
+      meta: { ...meta, conversation_thread_id: thread.id, conversation_message_id: waMsg.id },
+      customerId: thread.customer_id,
+      createLead: false,
+    });
+  }
+
+  if (thread.status !== 'ignored') {
+    await safeNotify(() => notifyOffice({
+      kind: 'whatsapp_message',
+      message: `${thread.display_name}: ${snippet}`,
+      entity_type: 'conversation_thread',
+      entity_id: thread.id,
+    }));
+  }
+
+  return {
+    threadId: thread.id,
+    messageId: waMsg.id,
+    customerId: thread.customer_id || null,
+    leadId: thread.lead_id || null,
+    status: thread.status,
+  };
+}
+
+function ingestWhatsAppMessage(payload) {
+  return ingestChannelMessage({ ...payload, channel: 'whatsapp' });
+}
+
+async function attachInboundMedia(msg, result) {
+  const ref = whatsapp.inboundMediaRef(msg);
+  if (!ref || !result?.messageId) return;
+  if (!whatsapp.isConfigured()) {
+    whatsapp.logWhatsApp('info', 'inbound_media_skipped', { reason: 'not_configured', type: ref.type });
+    return;
+  }
+  try {
+    const downloaded = await whatsapp.downloadMedia(ref.id);
+    const mime = String(downloaded.mime || ref.mime || '').split(';')[0].trim().toLowerCase();
+    const ext = STORE_MIME[mime];
+    if (!ext) {
+      whatsapp.logWhatsApp('info', 'inbound_media_skipped', { reason: 'unsupported_mime', mime, type: ref.type });
+      return;
+    }
+    const stored_name = `wa-${result.threadId}-${result.messageId}.${ext}`;
+    fs.writeFileSync(path.join(DATA_DIR, 'files', stored_name), downloaded.buffer);
+
+    const waRow = await WhatsAppMessage.findByPk(result.messageId);
+    const nextMeta = {
+      ...(waRow && waRow.meta && typeof waRow.meta === 'object' ? waRow.meta : {}),
+      media_id: ref.id,
+      mime,
+      stored_name,
+      type: ref.type,
+    };
+
+    if (result.customerId) {
+      const stored = await customerFiles.addFile(result.customerId, null, {
+        buffer: downloaded.buffer,
+        mimetype: mime,
+        originalname: ref.filename || stored_name,
+        size: downloaded.buffer.length,
+      }, { source: 'customer', leadId: result.leadId });
+      if (stored.file) nextMeta.file_id = stored.file.id;
+    }
+
+    await WhatsAppMessage.update({ meta: nextMeta }, { where: { id: result.messageId } });
+    whatsapp.logWhatsApp('info', 'inbound_media_saved', { thread_id: result.threadId, type: ref.type });
+  } catch (err) {
+    whatsapp.logWhatsApp('error', 'inbound_media_failed', { error: String(err.message), type: ref.type });
+  }
+}
+
+async function listThreads(status = 'pending', channel = 'all', connections = null) {
+  const live = liveInboxChannels(connections);
+  const empty = {
+    threads: [],
+    counts: { pending: 0, converted: 0, ignored: 0 },
+  };
+  if (live && live.length === 0) return empty;
+  if (channel && channel !== 'all') {
+    const ch = normalizeChannel(channel);
+    if (live && !live.includes(ch)) return empty;
+  }
+  const where = {};
+  if (status && status !== 'all') where.status = status;
+  if (channel && channel !== 'all') where.channel = normalizeChannel(channel);
+  else if (live) where.channel = { [Op.in]: live };
+  const rows = await WhatsAppThread.findAll({
+    where,
+    order: [['last_message_at', 'DESC'], ['id', 'DESC']],
+    limit: 200,
+  });
+  if (!channel || channel === 'all') {
+    const rank = { whatsapp: 0, email: 1, facebook: 2, sms: 3 };
+    rows.sort((a, b) => {
+      const byChannel = (rank[a.channel] ?? 9) - (rank[b.channel] ?? 9);
+      if (byChannel !== 0) return byChannel;
+      const aAt = a.last_message_at ? new Date(a.last_message_at).getTime() : 0;
+      const bAt = b.last_message_at ? new Date(b.last_message_at).getTime() : 0;
+      return bAt - aAt;
+    });
+  }
+  const countWhere = {};
+  if (channel && channel !== 'all') countWhere.channel = normalizeChannel(channel);
+  else if (live) countWhere.channel = { [Op.in]: live };
+  const counts = {
+    pending: await WhatsAppThread.count({ where: { ...countWhere, status: 'pending' } }),
+    converted: await WhatsAppThread.count({ where: { ...countWhere, status: 'converted' } }),
+    ignored: await WhatsAppThread.count({ where: { ...countWhere, status: 'ignored' } }),
+  };
+  const names = {};
+  const ids = [...new Set(rows.map((r) => r.matched_customer_id || r.customer_id).filter(Boolean))];
+  if (ids.length) {
+    const customers = await Customer.findAll({ where: { id: { [Op.in]: ids } }, attributes: ['id', 'name'] });
+    for (const c of customers) names[c.id] = c.name;
+  }
+  return {
+    threads: rows.map((row) => serializeThread(row, {
+      matched_customer_name: names[row.matched_customer_id] || names[row.customer_id] || null,
+    })),
+    counts,
+  };
+}
+
+function parseThreadId(threadId) {
+  const id = Number(threadId);
+  if (!Number.isInteger(id) || id <= 0) return null;
+  return id;
+}
+
+async function getThread(threadId) {
+  const id = parseThreadId(threadId);
+  if (!id) return { error: 'Chat not found', status: 404 };
+  const thread = await WhatsAppThread.findByPk(id);
+  if (!thread) return { error: 'Chat not found', status: 404 };
+  const messages = await WhatsAppMessage.findAll({
+    where: { thread_id: thread.id },
+    include: [{ model: User, attributes: ['name'], required: false }],
+    order: [['created_at', 'ASC'], ['id', 'ASC']],
+  });
+  if (thread.unread_count) await thread.update({ unread_count: 0 });
+  const matched = await matchedCustomerName(thread.matched_customer_id || thread.customer_id);
+  return {
+    thread: serializeThread(thread, { matched_customer_name: matched && matched.name }),
+    messages: messages.map(serializeMessage),
+  };
+}
+
+async function setThreadStatus(threadId, status) {
+  const thread = await WhatsAppThread.findByPk(threadId);
+  if (!thread) return { error: 'Chat not found', status: 404 };
+  if (thread.status === 'converted' && status === 'ignored') {
+    return { error: 'This chat is already a lead', status: 409 };
+  }
+  await thread.update({ status, unread_count: status === 'ignored' ? 0 : thread.unread_count });
+  return getThread(threadId);
+}
+
+async function copyThreadMessagesToCustomer(thread, customerId, leadId) {
+  const rows = await WhatsAppMessage.findAll({
+    where: { thread_id: thread.id },
+    order: [['created_at', 'ASC'], ['id', 'ASC']],
+  });
+  for (const row of rows) {
+    const meta = row.meta && typeof row.meta === 'object' ? { ...row.meta } : {};
+    if (meta.stored_name && !meta.file_id) {
+      const disk = path.join(DATA_DIR, 'files', meta.stored_name);
+      if (fs.existsSync(disk) && meta.mime && STORE_MIME[meta.mime]) {
+        const buffer = fs.readFileSync(disk);
+        const stored = await customerFiles.addFile(customerId, null, {
+          buffer,
+          mimetype: meta.mime,
+          originalname: meta.stored_name,
+          size: buffer.length,
+        }, { source: 'customer', leadId });
+        if (stored.file) meta.file_id = stored.file.id;
+      }
+    }
+    await Message.create({
+      customer_id: customerId,
+      direction: row.direction,
+      channel: thread.channel || 'whatsapp',
+      body: row.body,
+      meta: { ...meta, conversation_thread_id: thread.id, conversation_message_id: row.id },
+      status: row.status || 'received',
+      user_id: row.user_id || null,
+      created_at: row.created_at,
+    });
+  }
+}
+
+async function convertThread(threadId, { name = null, customerId = null } = {}) {
+  const id = parseThreadId(threadId);
+  if (!id) return { error: 'Chat not found', status: 404 };
+  const thread = await WhatsAppThread.findByPk(id);
+  if (!thread) return { error: 'Chat not found', status: 404 };
+  if (thread.status === 'converted' && thread.lead_id) {
+    return { already: true, customerId: thread.customer_id, leadId: thread.lead_id };
+  }
+
+  const knownId = customerId || thread.customer_id || thread.matched_customer_id || null;
+  const first = await WhatsAppMessage.findOne({
+    where: { thread_id: thread.id, direction: 'in' },
+    order: [['id', 'ASC']],
+  });
+  const channel = normalizeChannel(thread.channel);
+  const body = (first && first.body) || thread.last_preview || 'Message enquiry';
+
+  const ingested = await ingestInbound({
+    source: channel,
+    channel,
+    name: String(name || thread.display_name || thread.display_phone),
+    phone: channel === 'facebook' || channel === 'email' ? null : thread.display_phone,
+    email: channel === 'email' ? (email.extractEmail(thread.display_phone) || thread.display_phone) : undefined,
+    subject: channel === 'email' ? ((first && first.meta && first.meta.subject) || null) : undefined,
+    body,
+    createLead: true,
+    forceNewLead: true,
+    recordMessage: false,
+    customerId: knownId || undefined,
+    meta: {
+      conversation_thread_id: thread.id,
+      ...(channel === 'facebook' ? { psid: thread.phone } : {}),
+    },
+  });
+
+  await copyThreadMessagesToCustomer(thread, ingested.customerId, ingested.leadId);
+  await thread.update({
+    status: 'converted',
+    customer_id: ingested.customerId,
+    lead_id: ingested.leadId,
+    matched_customer_id: thread.matched_customer_id || ingested.customerId,
+    unread_count: 0,
+    display_name: String(name || thread.display_name),
+  });
+
+  return { already: false, customerId: ingested.customerId, leadId: ingested.leadId };
+}
+
+async function replyOnThread(threadId, body, userId) {
+  const text = String(body || '').trim();
+  if (!text) return { error: 'Message required', status: 400 };
+  const thread = await WhatsAppThread.findByPk(threadId);
+  if (!thread) return { error: 'Chat not found', status: 404 };
+  const channel = normalizeChannel(thread.channel);
+  let sent = { simulated: false };
+  if (channel === 'whatsapp') {
+    sent = await whatsapp.sendText(thread.display_phone, text);
+  } else if (channel === 'facebook') {
+    sent = await meta.sendPageMessage(thread.phone, text);
+  } else if (channel === 'email') {
+    sent = await email.send(thread.display_phone, 'Message from Paul Douglas Roofing', text);
+  } else {
+    return { error: 'SMS replies are not connected yet. Convert this to a lead to keep it on the customer record.', status: 400 };
+  }
+  const waMsg = await WhatsAppMessage.create({
+    thread_id: thread.id,
+    direction: 'out',
+    body: text,
+    meta: { wa_id: sent.wa_id || sent.id || null, psid: sent.psid || null },
+    status: sent.simulated ? 'simulated' : 'sent',
+    user_id: userId || null,
+  });
+  await thread.update({
+    last_message_at: new Date(),
+    last_preview: previewOf(text),
+  });
+  if (thread.customer_id) {
+    await Message.create({
+      customer_id: thread.customer_id,
+      direction: 'out',
+      channel,
+      body: text,
+      meta: {
+        wa_id: sent.wa_id || sent.id || null,
+        conversation_thread_id: thread.id,
+        conversation_message_id: waMsg.id,
+      },
+      status: sent.simulated ? 'simulated' : 'sent',
+      user_id: userId || null,
+    });
+  }
+  return { message: serializeMessage(waMsg), simulated: !!sent.simulated };
+}
+
+module.exports = {
+  INBOX_CHANNELS,
+  ingestChannelMessage,
+  ingestWhatsAppMessage,
+  attachInboundMedia,
+  listThreads,
+  getThread,
+  setThreadStatus,
+  convertThread,
+  replyOnThread,
+  serializeThread,
+};

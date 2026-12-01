@@ -76,6 +76,8 @@ app.use('/api/skills', require('./routes/skills'));
 app.use('/api/job-types', require('./routes/jobTypes'));
 app.use('/api/staff', require('./routes/staff'));
 app.use('/api/integrations', require('./routes/integrations'));
+app.use('/api/messages', require('./routes/whatsappInbox'));
+app.use('/api/whatsapp', require('./routes/whatsappInbox'));
 
 app.get('/api/health', (req, res) => res.json({ ok: true, time: new Date().toISOString() }));
 

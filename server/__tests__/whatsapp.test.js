@@ -61,6 +61,47 @@ describe('WhatsApp Graph errors', () => {
     expect(whatsapp.templateLanguages()).toEqual(['en', 'en_GB', 'en_US']);
   });
 
+  test('inboundMediaRef reads the Graph media id from an image payload', () => {
+    expect(whatsapp.inboundMediaRef({ type: 'image', image: { id: '123', mime_type: 'image/jpeg' } })).toEqual({
+      type: 'image',
+      id: '123',
+      mime: 'image/jpeg',
+      filename: null,
+      caption: null,
+    });
+    expect(whatsapp.inboundMediaRef({ type: 'text', text: { body: 'Hi' } })).toBeNull();
+  });
+
+  test('downloadMedia fetches the Graph URL then the file with the access token', async () => {
+    const prevToken = process.env.WHATSAPP_ACCESS_TOKEN;
+    const prevPhone = process.env.WHATSAPP_PHONE_NUMBER_ID;
+    process.env.WHATSAPP_ACCESS_TOKEN = 'token';
+    process.env.WHATSAPP_PHONE_NUMBER_ID = '123';
+    const jpeg = Buffer.from([0xFF, 0xD8, 0xFF, 0x00]);
+    const fetchMock = jest.spyOn(global, 'fetch')
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ url: 'https://lookaside.fbsbx.com/m', mime_type: 'image/jpeg' }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        headers: { get: () => 'image/jpeg' },
+        arrayBuffer: async () => jpeg,
+      });
+    await expect(whatsapp.downloadMedia('media-1')).resolves.toEqual({ buffer: jpeg, mime: 'image/jpeg' });
+    expect(fetchMock).toHaveBeenNthCalledWith(1, expect.stringMatching(/\/media-1$/), expect.objectContaining({
+      headers: { Authorization: 'Bearer token' },
+    }));
+    expect(fetchMock).toHaveBeenNthCalledWith(2, 'https://lookaside.fbsbx.com/m', expect.objectContaining({
+      headers: { Authorization: 'Bearer token' },
+    }));
+    fetchMock.mockRestore();
+    if (prevToken === undefined) delete process.env.WHATSAPP_ACCESS_TOKEN;
+    else process.env.WHATSAPP_ACCESS_TOKEN = prevToken;
+    if (prevPhone === undefined) delete process.env.WHATSAPP_PHONE_NUMBER_ID;
+    else process.env.WHATSAPP_PHONE_NUMBER_ID = prevPhone;
+  });
+
   test('rejects localhost PDF URLs that Meta cannot download', () => {
     expect(whatsapp.canMetaFetchMedia('http://localhost:4000/public-files/x/quote.pdf')).toBe(false);
     expect(whatsapp.canMetaFetchMedia('https://app.example.com/public-files/x/quote.pdf')).toBe(true);

@@ -35,12 +35,13 @@ describe('notifications helper (requirement 13.1 / 13.2)', () => {
   });
 
   test('titles exist for every critical kind', () => {
+    expect(titleFor('whatsapp_message')).toBe('New message');
     expect(titleFor('new_enquiry')).toBe('New enquiry');
     expect(titleFor('holiday_approved')).toBe('Holiday approved');
     expect(Object.keys(KIND_TITLES).sort()).toEqual([
       'crew_added', 'crew_removed', 'holiday_approved', 'holiday_declined',
       'holiday_submitted', 'invoice_overdue', 'new_enquiry', 'quote_accepted',
-      'task_reminder', 'team_chat', 'visit_booked',
+      'task_reminder', 'team_chat', 'visit_booked', 'whatsapp_message',
     ].sort());
   });
 
@@ -48,6 +49,7 @@ describe('notifications helper (requirement 13.1 / 13.2)', () => {
     expect(hrefFor({ kind: 'crew_added', job_id: 8 }, 'STAFF')).toBe('/staff/jobs/8');
     expect(hrefFor({ kind: 'crew_added', job_id: 8 }, 'OFFICE')).toBe('/schedule');
     expect(hrefFor({ kind: 'new_enquiry' }, 'ADMIN')).toBe('/inbox');
+    expect(hrefFor({ kind: 'whatsapp_message', entity_id: 8 }, 'OFFICE')).toBe('/messages?thread=8');
     expect(hrefFor({ kind: 'quote_accepted', entity_type: 'customer', entity_id: 7 }, 'OFFICE')).toBe('/leads/7');
     expect(hrefFor({ kind: 'invoice_overdue' }, 'ADMIN')).toBe('/invoices');
     expect(hrefFor({ kind: 'task_reminder', entity_id: 24, work_date: '2026-09-26' }, 'OFFICE'))

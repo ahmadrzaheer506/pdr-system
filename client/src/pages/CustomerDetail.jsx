@@ -273,7 +273,10 @@ export default function CustomerDetail() {
           />
           <div className="card p-4">
             <h3 className="font-semibold text-slate-800 mb-4">Activity timeline</h3>
-            <CustomerTimeline items={(timeline || []).filter((item) => item.type !== 'note')} />
+            <CustomerTimeline
+              customerId={id}
+              items={(timeline || []).filter((item) => item.type !== 'note')}
+            />
             <Composer
               customerId={id}
               leadId={activeLead?.id}

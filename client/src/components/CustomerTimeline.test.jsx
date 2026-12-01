@@ -120,6 +120,26 @@ describe('CustomerTimeline (requirement 2.3)', () => {
     expect(feed.className).toMatch(/sm:max-h-\[32rem\]/);
   });
 
+  it('renders an inbound WhatsApp photo when the message has a stored file', () => {
+    render(<CustomerTimeline customerId={9} items={[{
+      id: 'message-photo',
+      type: 'message',
+      at: '2026-12-01T18:13:00Z',
+      summary: 'Photo',
+      meta: {
+        channel: 'whatsapp',
+        direction: 'in',
+        status: 'received',
+        type: 'image',
+        file_id: 41,
+        mime: 'image/jpeg',
+      },
+    }]} />);
+    const img = screen.getByRole('button', { name: /open photo/i }).querySelector('img');
+    expect(img).toHaveAttribute('src', '/api/customers/9/files/41');
+    expect(screen.queryByText('Photo')).not.toBeInTheDocument();
+  });
+
   it('labels property type and roof type on a website enquiry', () => {
     render(<CustomerTimeline items={[{
       id: 'message-web',

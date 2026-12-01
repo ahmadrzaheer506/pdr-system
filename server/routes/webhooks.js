@@ -1,10 +1,22 @@
 const express = require('express');
 const { logIntegrationEvent, Lead } = require('../models');
 const { ingestInbound } = require('../services/messenger');
+const { ingestWhatsAppMessage, ingestChannelMessage, attachInboundMedia } = require('../services/whatsappInbox');
 const { applyWhatsAppMessageStatuses } = require('../services/whatsappDelivery');
 const email = require('../integrations/email');
 const meta = require('../integrations/meta');
+const whatsapp = require('../integrations/whatsapp');
 const websiteEnquiry = require('../services/websiteEnquiry');
+
+const WA_BODY_LABEL = Object.freeze({
+  image: 'Photo',
+  sticker: 'Sticker',
+  video: 'Video',
+  audio: 'Voice note',
+  document: 'Document',
+  location: 'Location',
+  contacts: 'Contact card',
+});
 
 const router = express.Router();
 
@@ -46,7 +58,12 @@ function inboundWhatsAppBody(msg) {
   }
   const caption = msg.image?.caption || msg.document?.caption || msg.video?.caption || msg.caption;
   if (caption) return String(caption);
-  return `[${msg.type || 'whatsapp'} message]`;
+  if (msg.type === 'document' && msg.document?.filename) return String(msg.document.filename);
+  if (msg.type === 'location' && msg.location) {
+    const loc = msg.location;
+    return [loc.name, loc.address].filter(Boolean).join(', ') || 'Location';
+  }
+  return WA_BODY_LABEL[msg.type] || `[${msg.type || 'whatsapp'} message]`;
 }
 
 /**
@@ -92,15 +109,20 @@ router.post('/whatsapp', metaJson, requireMetaSignature, async (req, res) => {
           const phone = msg.from;
           const name = contact?.profile?.name || phone;
           const body = inboundWhatsAppBody(msg);
+          const mediaRef = whatsapp.inboundMediaRef(msg);
+          const msgMeta = {
+            wa_id: msg.id || null,
+            type: msg.type || 'text',
+            ...(mediaRef ? { media_id: mediaRef.id } : {}),
+          };
           console.info('[whatsapp]', { event: 'inbound_message', phone, type: msg.type || 'text' });
-          await ingestInbound({
-            source: 'whatsapp',
-            channel: 'whatsapp',
+          const result = await ingestWhatsAppMessage({
             name,
             phone: phone ? (String(phone).startsWith('+') ? String(phone) : `+${phone}`) : null,
             body,
-            meta: { wa_id: msg.id || null, type: msg.type || 'text' },
+            meta: msgMeta,
           });
+          await attachInboundMedia(msg, result);
           await logEvent('whatsapp', 'message.received', { phone, type: msg.type || 'text' });
         }
       }
@@ -119,7 +141,13 @@ router.post('/facebook', metaJson, requireMetaSignature, async (req, res) => {
         if (messaging.message && !messaging.message.is_echo) {
           const psid = messaging.sender.id;
           const name = (await meta.fetchProfileName(psid)) || 'Facebook contact';
-          await ingestInbound({ source: 'facebook', channel: 'facebook', name, body: messaging.message.text || '[attachment]', meta: { psid } });
+          await ingestChannelMessage({
+            channel: 'facebook',
+            name,
+            phone: psid,
+            body: messaging.message.text || '[attachment]',
+            meta: { psid },
+          });
           await logEvent('facebook', 'message.received', { psid });
         }
       }
@@ -151,7 +179,14 @@ router.post('/email', express.urlencoded({ extended: true, limit: '10mb' }), exp
     if (email.isOfficeOutboundEcho(from) || email.isOfficeOutboundEcho(emailAddr)) {
       await logEvent('email', 'message.echo_skipped', { from: emailAddr, subject });
     } else {
-      await ingestInbound({ source: 'email', channel: 'email', name, email: emailAddr, subject, body: text });
+      const body = subject && subject !== '(no subject)' ? `${subject}\n\n${text}` : text;
+      await ingestChannelMessage({
+        channel: 'email',
+        name,
+        phone: emailAddr,
+        body,
+        meta: { email: emailAddr, subject },
+      });
       await logEvent('email', 'message.received', { from: emailAddr, subject });
     }
   } catch (err) {
@@ -164,7 +199,12 @@ router.post('/twilio/sms', express.urlencoded({ extended: false }), async (req, 
   res.set('Content-Type', 'text/xml').send('<Response></Response>');
   try {
     const { From, Body } = req.body || {};
-    await ingestInbound({ source: 'sms', channel: 'sms', name: From, phone: From, body: Body || '' });
+    await ingestChannelMessage({
+      channel: 'sms',
+      name: From,
+      phone: From,
+      body: Body || '',
+    });
     await logEvent('telephony', 'sms.received', { from: From });
   } catch (err) {
     await logEvent('telephony', 'webhook.error', { error: String(err.message) }, 'error');

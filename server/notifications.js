@@ -25,6 +25,7 @@ const KINDS = Object.freeze([
   'holiday_approved',
   'holiday_declined',
   'team_chat',
+  'whatsapp_message',
 ]);
 
 const KIND_TITLES = Object.freeze({
@@ -39,6 +40,7 @@ const KIND_TITLES = Object.freeze({
   holiday_approved: 'Holiday approved',
   holiday_declined: 'Holiday declined',
   team_chat: 'Team Chat',
+  whatsapp_message: 'New message',
 });
 
 function titleFor(kind) {
@@ -57,6 +59,8 @@ function hrefFor(row, role) {
       return staff && row.job_id ? `/staff/jobs/${row.job_id}` : '/schedule';
     case 'new_enquiry':
       return '/inbox';
+    case 'whatsapp_message':
+      return row.entity_id ? `/messages?thread=${row.entity_id}` : '/messages';
     case 'quote_accepted':
       return row.entity_type === 'customer' && row.entity_id
         ? `/leads/${row.entity_id}`

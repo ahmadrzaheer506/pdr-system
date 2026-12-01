@@ -124,9 +124,37 @@ function CheckRow({ id, checked, disabled, onChange, children }) {
   );
 }
 
+const SETTINGS_TAB_IDS = new Set(TABS.map((t) => t.id));
+
+function readSettingsTab() {
+  if (typeof window === 'undefined') return 'company';
+  const value = new URLSearchParams(window.location.search).get('tab');
+  return SETTINGS_TAB_IDS.has(value) ? value : 'company';
+}
+
+function writeSettingsTab(next) {
+  if (typeof window === 'undefined') return;
+  try {
+    const url = new URL(window.location.href);
+    if (next && next !== 'company') url.searchParams.set('tab', next);
+    else url.searchParams.delete('tab');
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    /* jsdom or non-browser location */
+  }
+}
+
 export default function Settings() {
   const { user } = useAuth();
-  const [tab, setTab] = useState('company');
+  const [tab, setTab] = useState(readSettingsTab);
+  const selectTab = (id) => {
+    setTab(id);
+    writeSettingsTab(id);
+  };
+  useEffect(() => {
+    const next = readSettingsTab();
+    setTab(next);
+  }, []);
   const visibleTabs = TABS.filter((t) => !t.adminOnly || user.role === ROLES.ADMIN);
   return (
     <div className="min-w-0 space-y-5">
@@ -141,7 +169,7 @@ export default function Settings() {
               key={t.id}
               type="button"
               data-tab={t.id}
-              onClick={() => setTab(t.id)}
+              onClick={() => selectTab(t.id)}
               className={`flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 text-sm font-medium ${
                 tab === t.id ? 'bg-navy-900 text-white shadow-sm' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'
               }`}

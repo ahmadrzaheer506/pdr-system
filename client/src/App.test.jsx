@@ -28,6 +28,7 @@ vi.mock('./pages/Dashboard.jsx', () => ({ default: () => <div>Dashboard page</di
 vi.mock('./pages/Reports.jsx', () => ({ default: () => <div>Reports page</div> }));
 vi.mock('./pages/ReportDetail.jsx', () => ({ default: () => <div>Report detail page</div> }));
 vi.mock('./pages/Inbox.jsx', () => ({ default: () => <div>Inbox page</div> }));
+vi.mock('./pages/WhatsAppInbox.jsx', () => ({ default: () => <div>Messages inbox page</div> }));
 vi.mock('./pages/Pipeline.jsx', () => ({ default: () => <div>Pipeline page</div> }));
 vi.mock('./pages/Customers.jsx', () => ({ default: () => <div>Customers page</div> }));
 vi.mock('./pages/CustomerDetail.jsx', () => ({ default: () => <div>Lead workspace page</div> }));
@@ -131,6 +132,18 @@ describe('App route enforcement (requirement 1.5)', () => {
     first.unmount();
     renderAt('/leads/44');
     expect(screen.getByText('Lead workspace page')).toBeInTheDocument();
+  });
+
+  it('lets OFFICE open Messages inbox and sends operatives away', () => {
+    auth.user = { role: 'OFFICE', name: 'Lisa' };
+    const first = renderAt('/messages');
+    expect(screen.getByTestId('office-shell')).toBeInTheDocument();
+    expect(screen.getByText('Messages inbox page')).toBeInTheDocument();
+    first.unmount();
+    auth.user = { role: 'STAFF', name: 'Jamie' };
+    renderAt('/messages');
+    expect(screen.getByTestId('staff-shell')).toBeInTheDocument();
+    expect(screen.queryByText('Messages inbox page')).toBeNull();
   });
 
   it('sends operatives away from the lead inbox', () => {
