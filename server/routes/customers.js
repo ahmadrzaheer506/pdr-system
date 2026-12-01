@@ -20,6 +20,8 @@ const invoiceTax = require('../invoiceTax');
 const invoicePayments = require('../invoicePayments');
 const visitAssignees = require('../appointmentAssignees');
 const { customerDeleteImpact, destroyCustomer } = require('../recordDelete');
+const jobLifecycle = require('../jobLifecycle');
+const stageGates = require('../stageGates');
 const { ASSIGNEE_INCLUDE, decorateTasks } = require('../taskDecorate');
 
 const router = express.Router();
@@ -385,7 +387,7 @@ router.put('/:id', asyncHandler(async (req, res) => {
 }));
 
 router.put('/:id/stage', asyncHandler(async (req, res) => {
-  const { stage, note, before_id, lead_id } = req.body || {};
+  const { stage, note, before_id, lead_id, confirm_stage } = req.body || {};
   const c = await Customer.findByPk(req.params.id);
   if (!c) return res.status(404).json({ error: 'Customer not found' });
 
@@ -396,6 +398,34 @@ router.put('/:id/stage', asyncHandler(async (req, res) => {
       fromStage = lead.stage;
     } catch (err) {
       return res.status(err.status || 400).json({ error: err.message });
+    }
+  }
+
+  const moving = !!stage && stage !== fromStage;
+  if (moving && stage !== 'LOST') {
+    let gate = { ok: true };
+    try {
+      gate = await stageGates.evaluateLeadStageMove(
+        Number(req.params.id),
+        lead_id == null || lead_id === '' ? null : Number(lead_id),
+        fromStage,
+        stage,
+      ) || { ok: true };
+    } catch (err) {
+      console.error('Lead stage gate failed', err);
+      gate = { ok: true };
+    }
+    if (!gate.ok) {
+      const confirmed = confirm_stage === true || confirm_stage === 'true';
+      const allowConfirm = confirmed && gate.kind === 'confirm' && gate.code === 'confirm_job_status';
+      if (!allowConfirm) {
+        return res.status(409).json({ error: gate.message, gate });
+      }
+      try {
+        await stageGates.applyConfirmedJobStatus(gate.jobId, gate.nextJobStatus);
+      } catch (err) {
+        console.error('Lead stage job confirm failed', err);
+      }
     }
   }
 
@@ -413,6 +443,12 @@ router.put('/:id/stage', asyncHandler(async (req, res) => {
       beforeId: before_id == null ? null : Number(before_id),
       ...(lead_id != null && lead_id !== '' ? { leadId: Number(lead_id) } : {}),
     });
+    await jobLifecycle.syncJobsToStage(
+      Number(req.params.id),
+      stage,
+      req.user.id,
+      lead_id == null || lead_id === '' ? null : Number(lead_id),
+    );
     if (lost_reason !== undefined) {
       await Customer.update({ lost_reason }, { where: { id: req.params.id } });
       if (lead_id != null && lead_id !== '') {

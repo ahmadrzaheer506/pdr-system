@@ -26,6 +26,11 @@ jest.mock('../geocode', () => ({
 jest.mock('../calendarSync', () => ({
   syncJob: jest.fn(async () => {}),
 }));
+jest.mock('../jobLifecycle', () => ({
+  unscheduledWhere: jest.fn(async () => ({ status: 'PENDING' })),
+  onJobStatusAdvanced: jest.fn(async () => {}),
+  syncJobsToStage: jest.fn(async () => {}),
+}));
 jest.mock('../models', () => ({
   Job: { findByPk: jest.fn(), findAll: jest.fn(), create: jest.fn() },
   Customer: { findByPk: jest.fn() },
@@ -58,6 +63,7 @@ jest.mock('../models', () => ({
 const request = require('supertest');
 const express = require('express');
 const { Job } = require('../models');
+const jobLifecycle = require('../jobLifecycle');
 const jobs = require('../routes/jobs');
 
 const app = express();
@@ -97,6 +103,24 @@ describe('PUT /api/jobs/:id/status (requirement 7.2)', () => {
     const res = await request(app).put('/api/jobs/4/status').send({ status: 'SCHEDULED' });
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('Job status can only move forward');
+  });
+
+  test('paid jobs are settled so they leave Unscheduled', async () => {
+    const row = {
+      id: 4,
+      title: 'Re-roof',
+      status: 'PENDING',
+      customer_id: 9,
+      completed_at: null,
+      update: jest.fn(async function patch(fields) { Object.assign(this, fields); }),
+    };
+    Job.findByPk.mockResolvedValue(row);
+    const { Customer } = require('../models');
+    Customer.findByPk.mockResolvedValue({ stage: 'COMPLETED' });
+
+    const res = await request(app).put('/api/jobs/4/status').send({ status: 'PAID' });
+    expect(res.status).toBe(200);
+    expect(jobLifecycle.onJobStatusAdvanced).toHaveBeenCalledWith(row, 'PAID', 1);
   });
 });
 
@@ -159,6 +183,24 @@ describe('PUT /api/jobs/:id required_skills (requirement 7.2)', () => {
     expect(row.update).toHaveBeenCalledWith({
       required_skills: [{ skill_id: 1, level: 'advanced' }],
     });
+  });
+});
+
+describe('GET /api/jobs/unscheduled', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  test('excludes jobs that already have an invoice', async () => {
+    const { Op } = require('sequelize');
+    jobLifecycle.unscheduledWhere.mockResolvedValue({
+      status: 'PENDING',
+      id: { [Op.notIn]: [8, 9] },
+    });
+    Job.findAll.mockResolvedValue([]);
+    const res = await request(app).get('/api/jobs/unscheduled');
+    expect(res.status).toBe(200);
+    expect(Job.findAll).toHaveBeenCalledWith(expect.objectContaining({
+      where: { status: 'PENDING', id: { [Op.notIn]: [8, 9] } },
+    }));
   });
 });
 

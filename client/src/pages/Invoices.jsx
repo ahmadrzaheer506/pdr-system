@@ -88,11 +88,16 @@ export default function Invoices() {
       </div>
 
       {summary && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="card p-4">
+            <div className="text-xs text-slate-500">Invoiced</div>
+            <div className="text-lg font-semibold text-slate-900 mt-0.5">{money(summary.invoiced ?? 0)}</div>
+            <div className="text-xs text-slate-400 mt-0.5">All invoices including paid</div>
+          </div>
           <div className="card p-4">
             <div className="text-xs text-slate-500">Outstanding</div>
             <div className="text-lg font-semibold text-slate-900 mt-0.5">{money(summary.outstanding)}</div>
-            <div className="text-xs text-slate-400 mt-0.5">Due now less paid</div>
+            <div className="text-xs text-slate-400 mt-0.5">Due now less paid, including drafts</div>
           </div>
           <div className="card p-4">
             <div className="text-xs text-slate-500">Overdue</div>
@@ -102,9 +107,11 @@ export default function Invoices() {
             </div>
           </div>
           <div className="card p-4">
-            <div className="text-xs text-slate-500">Paid in full</div>
-            <div className="text-lg font-semibold text-slate-900 mt-0.5">{summary.paid_count}</div>
-            <div className="text-xs text-slate-400 mt-0.5">invoices</div>
+            <div className="text-xs text-slate-500">Paid</div>
+            <div className="text-lg font-semibold text-slate-900 mt-0.5">{money(summary.paid_total ?? 0)}</div>
+            <div className="text-xs text-slate-400 mt-0.5">
+              {summary.paid_count} invoice{summary.paid_count === 1 ? '' : 's'} in full
+            </div>
           </div>
         </div>
       )}

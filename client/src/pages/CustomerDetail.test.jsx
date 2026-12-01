@@ -12,7 +12,9 @@ vi.mock('../components/QuoteBuilder.jsx', () => ({
     open ? <div>Quote builder {existingQuote?.ref || 'new'}</div> : null
   ),
 }));
-vi.mock('../components/BookVisit.jsx', () => ({ default: () => null }));
+vi.mock('../components/BookVisit.jsx', () => ({
+  default: ({ open }) => (open ? <div>Book visit modal</div> : null),
+}));
 vi.mock('../components/JobModal.jsx', () => ({
   default: ({ jobId }) => (jobId ? <div>Job modal {jobId}</div> : null),
 }));
@@ -449,6 +451,53 @@ describe('CustomerDetail type (requirement 2.1)', () => {
       stage: 'LOST',
       lead_id: 40,
     }));
+  });
+
+  it('opens New quote from the stage-gate when quoted has no quote', async () => {
+    const user = userEvent.setup({ delay: null });
+    const err = new Error('This lead does not have a quote yet. Create a quote before moving to this stage.');
+    err.status = 409;
+    err.data = {
+      error: err.message,
+      gate: {
+        kind: 'block',
+        code: 'new_quote',
+        title: 'Quote needed',
+        message: err.message,
+        actionLabel: 'New quote',
+      },
+    };
+    api.put.mockRejectedValue(err);
+    renderDetail();
+    await user.click(await screen.findByLabelText(/pipeline stage/i));
+    await user.click(screen.getByRole('button', { name: /^quoted$/i }));
+    expect(await screen.findByText('Quote needed')).toBeInTheDocument();
+    expect(screen.queryByText(/moved to quoted/i)).not.toBeInTheDocument();
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /new quote/i }));
+    expect(await screen.findByText(/quote builder new/i)).toBeInTheDocument();
+  });
+
+  it('opens Book visit from the stage-gate when there is no site visit', async () => {
+    const user = userEvent.setup({ delay: null });
+    const err = new Error('There is no site visit on this lead.');
+    err.status = 409;
+    err.data = {
+      error: err.message,
+      gate: {
+        kind: 'block',
+        code: 'book_visit',
+        title: 'Book a site visit',
+        message: err.message,
+        actionLabel: 'Book visit',
+      },
+    };
+    api.put.mockRejectedValue(err);
+    renderDetail();
+    await user.click(await screen.findByLabelText(/pipeline stage/i));
+    await user.click(screen.getByRole('button', { name: /^site visit booked$/i }));
+    expect(await screen.findByText('Book a site visit')).toBeInTheDocument();
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^book visit$/i }));
+    expect(await screen.findByText('Book visit modal')).toBeInTheDocument();
   });
 
   it('shows stage history on the customer record (requirement 4.2)', async () => {

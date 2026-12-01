@@ -10,6 +10,12 @@ function copyQuoteItems(items) {
   return (items || []).map((line) => ({ ...line }));
 }
 
+function linesNet(items) {
+  return (items || []).reduce((sum, line) => (
+    sum + (Number(line.qty) || 0) * (Number(line.unit_price) || 0)
+  ), 0);
+}
+
 function variationAsInvoiceLine(row) {
   return {
     description: row.description,
@@ -27,10 +33,12 @@ function variationAsInvoiceLine(row) {
  * @param {{ description: string, amount: number }[]} variations
  */
 function linesForJobInvoice(job, quote, variations) {
-  const quoted = quote?.items?.length
-    ? copyQuoteItems(quote.items)
-    : [{ description: job.title, qty: 1, unit_price: job.value || 0 }];
-  return quoted.concat((variations || []).map(variationAsInvoiceLine));
+  const quoted = quote?.items?.length ? copyQuoteItems(quote.items) : [];
+  const useJobValue = !quoted.length || (linesNet(quoted) <= 0 && Number(job.value) > 0);
+  const base = useJobValue
+    ? [{ description: job.title, qty: 1, unit_price: job.value || 0 }]
+    : quoted;
+  return base.concat((variations || []).map(variationAsInvoiceLine));
 }
 
 async function invoiceIdForJob(jobId) {
@@ -46,9 +54,67 @@ async function linesFromJobRecord(job, quote) {
   return linesForJobInvoice(job, quote, variations);
 }
 
+/**
+ * Raise a draft invoice for a job when office skip to invoiced/paid without
+ * using the Invoices ready queue. No-op if one already exists.
+ */
+async function createDraftForJob(job, { customer, quote } = {}) {
+  const existing = await invoiceIdForJob(job.id);
+  if (existing) return { existing: true, id: existing.id, ref: existing.ref };
+  const ukTax = require('./services/ukTax');
+  const { nextRef, getSetting } = require('./db');
+  let q = quote;
+  if (!q && job.quote_id) {
+    const { Quote } = require('./models');
+    q = await Quote.findByPk(job.quote_id);
+  }
+  const lineItems = await linesFromJobRecord(job, q || null);
+  if (!lineItems.length) return { error: 'customer_id/job_id and items required', status: 400 };
+  const uk = (await getSetting('uk')) || {};
+  const { calc, cols } = ukTax.documentTotals(lineItems, {
+    vat_treatment: q?.vat_treatment,
+    cis_applies: q?.cis_applies,
+    cis_rate: q?.cis_rate,
+    retention_percent: q?.retention_percent,
+    provisional_sums: q?.provisional_sums || [],
+    provisional_sums_in_total: !!q?.provisional_sums_in_total,
+  }, customer, uk);
+  const vatRate = await getSetting('vat_rate');
+  const ref = await nextRef('invoice');
+  const issueDate = new Date().toISOString().slice(0, 10);
+  const dueDays = Number(await getSetting('invoice_due_days')) || 14;
+  const dueDate = new Date(Date.now() + dueDays * 86400000).toISOString().slice(0, 10);
+  const created = await Invoice.create({
+    customer_id: job.customer_id,
+    job_id: job.id,
+    ref,
+    items: lineItems,
+    subtotal: cols.subtotal,
+    vat_rate: vatRate,
+    vat_amount: cols.vat_amount,
+    total: cols.grand_total,
+    issue_date: issueDate,
+    due_date: dueDate,
+    vat_treatment: cols.vat_treatment,
+    labour_total: cols.labour_total,
+    materials_total: cols.materials_total,
+    vat_breakdown: cols.vat_breakdown,
+    cis_applies: cols.cis_applies,
+    cis_rate: cols.cis_rate,
+    cis_deduction: cols.cis_deduction,
+    retention_percent: cols.retention_percent,
+    retention_amount: cols.retention_amount,
+    due_now: cols.due_now,
+    provisional_sums: q?.provisional_sums || [],
+    provisional_sums_in_total: !!cols.provisional_sums_in_total,
+  });
+  return { existing: false, created, id: created.id, ref, calc };
+}
+
 module.exports = {
   linesForJobInvoice,
   variationAsInvoiceLine,
   invoiceIdForJob,
   linesFromJobRecord,
+  createDraftForJob,
 };

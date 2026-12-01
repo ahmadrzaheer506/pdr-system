@@ -20,10 +20,11 @@ jest.mock('../models', () => {
     Task: {},
     Message: {},
     Activity: {},
-    Job: { update: jest.fn() },
+    Job: { update: jest.fn(), findAll: jest.fn(async () => []), findByPk: jest.fn() },
+    InvoicePayment: { findAll: jest.fn(async () => []), findOne: jest.fn(), create: jest.fn() },
     JobAssignment: {},
     User: { findByPk: jest.fn(), findAll: jest.fn() },
-    Invoice: {},
+    Invoice: { findAll: jest.fn(async () => []), findOne: jest.fn(async () => null), findByPk: jest.fn(), create: jest.fn() },
     Appointment: { update: jest.fn() },
     Lead: { create: jest.fn(), findAll: jest.fn(), findOne: jest.fn(), update: jest.fn() },
     Followup: {},
@@ -43,6 +44,10 @@ jest.mock('../services/messenger', () => ({
 jest.mock('../recordDelete', () => ({
   customerDeleteImpact: jest.fn(),
   destroyCustomer: jest.fn(),
+}));
+jest.mock('../stageGates', () => ({
+  evaluateLeadStageMove: jest.fn(async () => ({ ok: true })),
+  applyConfirmedJobStatus: jest.fn(async () => {}),
 }));
 jest.mock('../db', () => ({
   plain: (row) => (row && typeof row.toJSON === 'function' ? row.toJSON() : row),
@@ -64,6 +69,7 @@ const { Op } = require('sequelize');
 const { Customer, CustomerPhone, CustomerSite, CustomerEmail, User, Lead } = require('../models');
 const { customerDeleteImpact, destroyCustomer } = require('../recordDelete');
 const { logActivity, setStage, resolveLeadForCustomer } = require('../services/pipeline');
+const stageGates = require('../stageGates');
 const { __setUser } = require('../auth');
 const { resolveCustomerType, typeFields, CUSTOMER_TYPES } = require('../customerType');
 const customers = require('../routes/customers');
@@ -548,5 +554,86 @@ describe('DELETE /api/customers/:id', () => {
     const res = await request(app).delete('/api/customers/99');
     expect(res.status).toBe(404);
     expect(destroyCustomer).not.toHaveBeenCalled();
+  });
+});
+
+describe('PUT /api/customers/:id/stage manual gates', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    __setUser({ id: 1, role: 'ADMIN', name: 'Paul' });
+    Customer.findByPk.mockResolvedValue({ id: 9, stage: 'ENQUIRY' });
+    stageGates.evaluateLeadStageMove.mockResolvedValue({ ok: true });
+    setStage.mockResolvedValue('QUOTED');
+  });
+
+  test('returns 409 with the gate payload and does not change stage', async () => {
+    stageGates.evaluateLeadStageMove.mockResolvedValue({
+      ok: false,
+      kind: 'block',
+      code: 'book_visit',
+      title: 'Book a site visit',
+      message: 'There is no site visit on this lead.',
+      actionLabel: 'Book visit',
+    });
+    const res = await request(app).put('/api/customers/9/stage').send({ stage: 'SITE_VISIT_BOOKED' });
+    expect(res.status).toBe(409);
+    expect(res.body.gate.code).toBe('book_visit');
+    expect(setStage).not.toHaveBeenCalled();
+  });
+
+  test('skips the gate when reordering in the same column', async () => {
+    const res = await request(app).put('/api/customers/9/stage').send({
+      stage: 'ENQUIRY',
+      before_id: 4,
+    });
+    expect(res.status).toBe(200);
+    expect(stageGates.evaluateLeadStageMove).not.toHaveBeenCalled();
+    expect(setStage).toHaveBeenCalled();
+  });
+
+  test('confirm_stage advances the job then moves the lead', async () => {
+    stageGates.evaluateLeadStageMove.mockResolvedValue({
+      ok: false,
+      kind: 'confirm',
+      code: 'confirm_job_status',
+      title: 'Move job to In progress?',
+      message: 'Are you sure?',
+      actionLabel: 'Yes, update status',
+      jobId: 3,
+      nextJobStatus: 'IN_PROGRESS',
+    });
+    setStage.mockResolvedValue('IN_PROGRESS');
+    const res = await request(app).put('/api/customers/9/stage').send({
+      stage: 'IN_PROGRESS',
+      confirm_stage: true,
+    });
+    expect(res.status).toBe(200);
+    expect(stageGates.applyConfirmedJobStatus).toHaveBeenCalledWith(3, 'IN_PROGRESS');
+    expect(setStage).toHaveBeenCalledWith(9, 'IN_PROGRESS', 1, undefined, { beforeId: null });
+  });
+
+  test('still moves the lead if the gate snapshot throws', async () => {
+    stageGates.evaluateLeadStageMove.mockRejectedValue(new Error('snapshot failed'));
+    setStage.mockResolvedValue('QUOTED');
+    const res = await request(app).put('/api/customers/9/stage').send({ stage: 'QUOTED' });
+    expect(res.status).toBe(200);
+    expect(setStage).toHaveBeenCalledWith(9, 'QUOTED', 1, undefined, { beforeId: null });
+  });
+
+  test('confirm_stage does not skip a block gate', async () => {
+    stageGates.evaluateLeadStageMove.mockResolvedValue({
+      ok: false,
+      kind: 'block',
+      code: 'new_quote',
+      title: 'Quote needed',
+      message: 'Create a quote first.',
+      actionLabel: 'New quote',
+    });
+    const res = await request(app).put('/api/customers/9/stage').send({
+      stage: 'QUOTED',
+      confirm_stage: true,
+    });
+    expect(res.status).toBe(409);
+    expect(setStage).not.toHaveBeenCalled();
   });
 });

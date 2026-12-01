@@ -51,7 +51,7 @@ const HOME = {
     { stage: 'LOST', label: 'Lost', count: 5 },
   ],
   tasks: { open: 6, overdue: 6 },
-  invoices: { outstanding: 1464, overdue: 1464, overdue_count: 1 },
+  invoices: { invoiced: 4800, paid: 3336, outstanding: 1464, overdue: 1464, overdue_count: 1 },
 };
 
 describe('Dashboard home summary (requirement 14.1)', () => {
@@ -89,7 +89,12 @@ describe('Dashboard home summary (requirement 14.1)', () => {
     expect(screen.getByText('Outcomes')).toBeInTheDocument();
     expect(screen.getByText('Jobs')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /6 open tasks/i })).toHaveAttribute('href', '/tasks');
-    expect(screen.getByRole('link', { name: /outstanding/i })).toHaveAttribute('href', '/invoices');
+    expect(screen.getAllByText('Invoiced').length).toBeGreaterThan(0);
+    expect(screen.getByText('£4800.00')).toBeInTheDocument();
+    expect(screen.getAllByText('Paid').length).toBeGreaterThan(0);
+    expect(screen.getByText('£3336.00')).toBeInTheDocument();
+    expect(screen.getAllByText('Outstanding').length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: /outstanding/i })[0]).toHaveAttribute('href', '/invoices');
     expect(screen.queryByRole('link', { name: /view reports/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /download csv/i })).toBeNull();
     expect(screen.queryByLabelText('From')).toBeNull();

@@ -30,6 +30,16 @@ describe('invoiceFromJob (requirement 11.1)', () => {
     ]);
   });
 
+  test('uses job value when quote lines exist but total £0', () => {
+    expect(invoiceFromJob.linesForJobInvoice(
+      { title: 'Re-roof', value: 5200 },
+      { items: [{ description: 'Labour', qty: 1, unit_price: 0 }] },
+      [],
+    )).toEqual([
+      { description: 'Re-roof', qty: 1, unit_price: 5200 },
+    ]);
+  });
+
   test('invoiceIdForJob returns the existing row or null', async () => {
     Invoice.findOne.mockResolvedValue({ id: 12, ref: 'INV-1' });
     expect(await invoiceFromJob.invoiceIdForJob(8)).toEqual({ id: 12, ref: 'INV-1' });

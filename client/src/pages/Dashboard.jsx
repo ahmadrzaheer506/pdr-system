@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Users, Eye, FileText, Trophy, PoundSterling, TrendingUp, AlertTriangle,
-  CheckSquare, ChevronRight, ArrowUpRight,
+  CheckSquare, ChevronRight, ArrowUpRight, Receipt, Banknote,
 } from 'lucide-react';
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell,
@@ -79,7 +79,7 @@ const EMPTY = {
   pipelineCount: 0,
   customersByStage: [],
   tasks: { open: 0, overdue: 0 },
-  invoices: { outstanding: 0, overdue: 0, overdue_count: 0 },
+  invoices: { invoiced: 0, paid: 0, outstanding: 0, overdue: 0, overdue_count: 0 },
 };
 
 const CARD = 'rounded-2xl bg-white p-5 ring-1 ring-slate-200/70 shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
@@ -163,13 +163,13 @@ function MetricCard({ label, value, sub, icon: Icon, tone = 'sky', to }) {
       {Icon ? (
         <span
           aria-hidden="true"
-          className={`pointer-events-none absolute -right-8 -top-10 flex h-32 w-32 rotate-[30deg] items-end justify-start rounded-[1.85rem] pb-8 pl-8 ${t.blob}`}
+          className={`pointer-events-none absolute -right-10 -top-12 flex h-28 w-28 rotate-[30deg] items-end justify-start rounded-[1.65rem] pb-7 pl-7 ${t.blob}`}
         >
-          <Icon size={20} strokeWidth={2.25} className={`-rotate-[30deg] ${t.icon}`} />
+          <Icon size={18} strokeWidth={2.25} className={`-rotate-[30deg] ${t.icon}`} />
         </span>
       ) : null}
-      <div className="relative z-10 min-w-0 pr-14">
-        <div className="text-[1.85rem] font-bold leading-none tracking-tight text-slate-900 tabular-nums">
+      <div className="relative z-10 min-w-0 pr-16">
+        <div className="text-[1.65rem] font-bold leading-none tracking-tight text-slate-900 tabular-nums">
           {value}
         </div>
         <p className="mt-1.5 text-sm font-medium text-slate-500">{label}</p>
@@ -177,7 +177,7 @@ function MetricCard({ label, value, sub, icon: Icon, tone = 'sky', to }) {
       </div>
     </>
   );
-  const cls = `group relative overflow-hidden rounded-2xl bg-white px-5 py-6 min-h-[7.25rem] shadow-[0_8px_24px_rgba(15,23,42,0.05)] ring-1 ring-slate-100/90 ${
+  const cls = `group relative overflow-hidden rounded-2xl bg-white px-5 py-5 min-h-[6.75rem] shadow-[0_8px_24px_rgba(15,23,42,0.05)] ring-1 ring-slate-100/90 ${
     to ? 'transition hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(15,23,42,0.09)]' : ''
   }`;
   if (to) return <Link to={to} className={cls}>{body}</Link>;
@@ -265,7 +265,7 @@ export default function Dashboard() {
   const stageMap = Object.fromEntries(stages.map((row) => [row.stage, row]));
   const maxStageCount = Math.max(1, ...stages.map((row) => Number(row.count || 0)));
   const tasks = data.tasks || { open: 0, overdue: 0 };
-  const invoices = data.invoices || { outstanding: 0, overdue: 0, overdue_count: 0 };
+  const invoices = data.invoices || { invoiced: 0, paid: 0, outstanding: 0, overdue: 0, overdue_count: 0 };
   const showAlert = tasks.overdue > 0 || invoices.overdue_count > 0;
   const alertBits = [];
   if (tasks.overdue > 0) alertBits.push(`${tasks.overdue} overdue task${tasks.overdue === 1 ? '' : 's'}`);
@@ -288,7 +288,7 @@ export default function Dashboard() {
         <ReportRangePills value={range} onChange={setRange} />
       </div>
 
-      <div className={`grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 ${refreshing ? 'opacity-60' : ''} transition-opacity`}>
+      <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 ${refreshing ? 'opacity-60' : ''} transition-opacity`}>
         <MetricCard
           label="New leads"
           value={data.leads?.total ?? 0}
@@ -335,6 +335,32 @@ export default function Dashboard() {
           icon={TrendingUp}
           tone="sky"
           to="/pipeline"
+        />
+        <MetricCard
+          label="Invoiced"
+          value={money(invoices.invoiced)}
+          sub={`${rangeHint} · raised`}
+          icon={Receipt}
+          tone="violet"
+          to="/invoices"
+        />
+        <MetricCard
+          label="Paid"
+          value={money(invoices.paid)}
+          sub={`${rangeHint} · received`}
+          icon={Banknote}
+          tone="green"
+          to="/invoices"
+        />
+        <MetricCard
+          label="Outstanding"
+          value={money(invoices.outstanding)}
+          sub={invoices.overdue_count > 0
+            ? `${invoices.overdue_count} overdue · ${rangeHint}`
+            : `${rangeHint} · still due`}
+          icon={PoundSterling}
+          tone="amber"
+          to="/invoices"
         />
       </div>
 

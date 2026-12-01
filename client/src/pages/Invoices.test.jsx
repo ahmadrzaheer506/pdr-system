@@ -207,7 +207,7 @@ describe('Invoices balances and payments (requirement 11.4)', () => {
     api.get.mockImplementation(async (path) => {
       if (path.startsWith('/invoices/ready')) return { jobs: [] };
       if (path.startsWith('/invoices/summary')) {
-        return { outstanding: 1200, overdue: 400, overdue_count: 2, paid_count: 5 };
+        return { invoiced: 5000, outstanding: 1200, overdue: 400, overdue_count: 2, paid_total: 3800, paid_count: 5 };
       }
       if (path.startsWith('/invoices')) return { invoices: [invoice] };
       return {};
@@ -219,19 +219,22 @@ describe('Invoices balances and payments (requirement 11.4)', () => {
     });
   });
 
-  it('shows outstanding, overdue and paid-in-full totals', async () => {
+  it('shows invoiced, outstanding, overdue and paid totals', async () => {
     render(
       <MemoryRouter>
         <Invoices />
       </MemoryRouter>,
     );
-    expect(await screen.findByText('Outstanding')).toBeInTheDocument();
+    expect(await screen.findByText('Invoiced')).toBeInTheDocument();
+    expect(screen.getByText('£5000')).toBeInTheDocument();
+    expect(screen.getByText('Outstanding')).toBeInTheDocument();
     expect(screen.getByText('£1200')).toBeInTheDocument();
     expect(screen.getAllByText('Overdue').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('£400')).toBeInTheDocument();
     expect(screen.getByText('2 invoices')).toBeInTheDocument();
-    expect(screen.getByText('Paid in full')).toBeInTheDocument();
-    expect(screen.getByText('5')).toBeInTheDocument();
+    expect(screen.getAllByText('Paid').length).toBeGreaterThan(0);
+    expect(screen.getByText('£3800')).toBeInTheDocument();
+    expect(screen.getByText('5 invoices in full')).toBeInTheDocument();
   });
 
   it('records a payment from the list with date, amount and note', async () => {

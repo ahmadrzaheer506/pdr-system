@@ -5,6 +5,7 @@ const { Op } = require('sequelize');
 const { User, HolidayRequest, Job, JobDayAssignment, Customer } = require('../models');
 const { plain } = require('../db');
 const skillsLib = require('../skills');
+const jobLifecycle = require('../jobLifecycle');
 
 async function buildContext(forDate) {
   const catalogue = await skillsLib.listSkillRows().catch(() => []);
@@ -30,7 +31,7 @@ async function buildContext(forDate) {
   const onHoliday = new Set(holidayRows.map((r) => r.user_id));
 
   const unscheduledRows = await Job.findAll({
-    where: { status: 'PENDING' },
+    where: await jobLifecycle.unscheduledWhere(),
     include: [{ model: Customer, attributes: ['name'] }],
     order: [
       [literalPriority(), 'ASC'],

@@ -19,6 +19,8 @@ import CustomerAttachments from '../components/CustomerAttachments.jsx';
 import InvoiceTaxDetail from '../components/InvoiceTaxDetail.jsx';
 import InvoiceTaxSummary from '../components/InvoiceTaxSummary.jsx';
 import LostReasonModal from '../components/LostReasonModal.jsx';
+import StageGateModal from '../components/StageGateModal.jsx';
+import { gateFromError, runStageGateAction } from '../lib/stageGate';
 import LeadContacts from '../components/LeadContacts.jsx';
 import TaskFormModal from '../components/TaskFormModal.jsx';
 import TaskDoneModal from '../components/TaskDoneModal.jsx';
@@ -48,6 +50,9 @@ export default function CustomerDetail() {
   const [completingVisitId, setCompletingVisitId] = useState(null);
   const [lostOpen, setLostOpen] = useState(false);
   const [lostSaving, setLostSaving] = useState(false);
+  const [stageGate, setStageGate] = useState(null);
+  const [stageGateBusy, setStageGateBusy] = useState(false);
+  const [pendingStage, setPendingStage] = useState(null);
   const [openJob, setOpenJob] = useState(null);
   const [openInvoice, setOpenInvoice] = useState(null);
   const [payInvoice, setPayInvoice] = useState(null);
@@ -96,10 +101,16 @@ export default function CustomerDetail() {
         ...extra,
         ...(activeLead?.id ? { lead_id: activeLead.id } : {}),
       });
-      show(`Moved to ${stage.replace('_', ' ')}`);
+      show(`Moved to ${stage.replace(/_/g, ' ')}`);
       load();
       return true;
     } catch (err) {
+      const gate = gateFromError(err);
+      if (gate) {
+        setPendingStage(stage);
+        setStageGate(gate);
+        return false;
+      }
       show(err.message, 'error');
       return false;
     }
@@ -112,6 +123,39 @@ export default function CustomerDetail() {
       return;
     }
     changeStage(stage);
+  };
+
+  const closeStageGate = () => {
+    if (stageGateBusy) return;
+    setStageGate(null);
+    setPendingStage(null);
+  };
+
+  const runStageGate = async () => {
+    if (!stageGate) return;
+    setStageGateBusy(true);
+    try {
+      const result = await runStageGateAction(api, stageGate, {
+        confirmStage: () => changeStage(pendingStage, { confirm_stage: true }),
+      });
+      if (result.keepOpen) return;
+      const stageToRetry = pendingStage;
+      setStageGate(null);
+      setPendingStage(null);
+      if (result.open === 'visit') setVisitModal('new');
+      if (result.open === 'quote') setQuoteModal(true);
+      if (result.open === 'job') setOpenJob(result.jobId);
+      if (result.toast) show(result.toast);
+      if (result.retryStage && stageToRetry) {
+        await changeStage(stageToRetry);
+      } else if (result.toast) {
+        load();
+      }
+    } catch (err) {
+      show(err.message, 'error');
+    } finally {
+      setStageGateBusy(false);
+    }
   };
 
   const confirmLost = async (payload) => {
@@ -317,6 +361,12 @@ export default function CustomerDetail() {
         onClose={() => setLostOpen(false)}
         onConfirm={confirmLost}
         saving={lostSaving}
+      />
+      <StageGateModal
+        gate={stageGate}
+        busy={stageGateBusy}
+        onClose={closeStageGate}
+        onAction={runStageGate}
       />
       <JobModal jobId={openJob} onClose={() => setOpenJob(null)} onChanged={load} staff={staff} from={params.get('from') || 'customer'} />
       <InvoiceTaxDetail

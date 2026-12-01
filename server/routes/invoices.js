@@ -17,13 +17,14 @@ const invoiceTax = require('../invoiceTax');
 const invoicePayments = require('../invoicePayments');
 
 const PAYMENT_INCLUDE = [{ model: InvoicePayment, as: 'payments', separate: true, order: [['paid_at', 'DESC'], ['id', 'DESC']] }];
-const JOB_LEAD_INCLUDE = { model: Job, attributes: ['id', 'lead_id'], required: false };
+const JOB_LEAD_INCLUDE = { model: Job, attributes: ['id', 'lead_id', 'value'], required: false };
 
 function viewInvoice(row, customerName) {
   const o = plain(row);
   if (customerName !== undefined) o.customer_name = customerName;
   else if (o.Customer?.name) o.customer_name = o.Customer.name;
   o.lead_id = o.Job?.lead_id ?? o.lead_id ?? null;
+  o.job_value = o.Job?.value ?? o.job_value ?? null;
   delete o.Customer;
   delete o.Job;
   return invoicePayments.decorateBalance(invoiceTax.decorateTaxView(o));

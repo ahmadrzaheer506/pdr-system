@@ -251,6 +251,7 @@ async function dashboardHome(fromDt, toDt, { from, to, today } = {}) {
     openTasks,
     overdueTasks,
     invoices,
+    invoiceRange,
   ] = await Promise.all([
     leadVolume(fromDt, toDt, { includeTrend: true }),
     winLoss(fromDt, toDt, { includeCustomers: false }),
@@ -281,6 +282,7 @@ async function dashboardHome(fromDt, toDt, { from, to, today } = {}) {
     Task.count({ where: { status: 'open' } }),
     Task.count({ where: { status: 'open', due_date: { [Op.lt]: todayIso } } }),
     invoicePayments.balanceSummary(),
+    invoicePayments.rangeTotals(fromDt, toDt, { from: fromIso, to: toIso }),
   ]);
 
   const quotesSent = quotesIssued.quotesSent;
@@ -311,7 +313,9 @@ async function dashboardHome(fromDt, toDt, { from, to, today } = {}) {
     })),
     tasks: { open: openTasks, overdue: overdueTasks },
     invoices: {
-      outstanding: invoices.outstanding,
+      invoiced: invoiceRange.invoiced,
+      paid: invoiceRange.paid,
+      outstanding: invoiceRange.outstanding,
       overdue: invoices.overdue,
       overdue_count: invoices.overdue_count,
     },

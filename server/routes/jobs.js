@@ -18,6 +18,7 @@ const ai = require('../integrations/ai');
 const contacts = require('../customerContacts');
 const geocode = require('../geocode');
 const calendarSync = require('../calendarSync');
+const jobLifecycle = require('../jobLifecycle');
 const multer = require('multer');
 
 const voiceUpload = multer({
@@ -107,7 +108,7 @@ router.get('/', asyncHandler(async (req, res) => {
 
 router.get('/unscheduled', asyncHandler(async (req, res) => {
   const rows = await Job.findAll({
-    where: { status: 'PENDING' },
+    where: await jobLifecycle.unscheduledWhere(),
     include: [{ model: Customer, attributes: ['name'] }],
     order: [[literal(`CASE "Job"."priority" WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`), 'ASC'], ['created_at', 'ASC']],
   });
@@ -315,6 +316,7 @@ router.put('/:id/status', asyncHandler(async (req, res) => {
   if (status === 'COMPLETED' && cust && !['COMPLETED', 'INVOICED', 'PAID'].includes(stage)) {
     await setStage(jb.customer_id, 'COMPLETED', req.user.id, `Job "${jb.title}" completed`, { leadId: lead?.id || jb.lead_id });
   }
+  await jobLifecycle.onJobStatusAdvanced(jb, status, req.user.id);
   await logActivity(jb.customer_id, req.user.id, 'job_status', `Job "${jb.title}" → ${status}`, 'job', jb.id);
   res.json({ ok: true });
 }));

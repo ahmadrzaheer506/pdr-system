@@ -11,6 +11,15 @@ vi.mock('../lib/api', () => ({
   money: (n) => `£${Number(n || 0).toFixed(2)}`,
   fmtTimeAgo: () => '2d ago',
 }));
+vi.mock('../components/QuoteBuilder.jsx', () => ({
+  default: ({ open }) => (open ? <div>Quote builder</div> : null),
+}));
+vi.mock('../components/BookVisit.jsx', () => ({
+  default: ({ open }) => (open ? <div>Book visit modal</div> : null),
+}));
+vi.mock('../components/JobModal.jsx', () => ({
+  default: ({ jobId }) => (jobId ? <div>Job modal {jobId}</div> : null),
+}));
 
 const STAGES_12 = [
   'ENQUIRY', 'SITE_VISIT_BOOKED', 'QUOTE_PENDING', 'QUOTED', 'FOLLOW_UP',
@@ -188,6 +197,29 @@ describe('Pipeline drag-and-drop (requirement 4.2)', () => {
     fireEvent.dragStart((await screen.findByText(/Dave Whitfield/)).closest('[data-customer-id]'));
     fireEvent.drop(document.querySelector('[data-stage="PAID"]'));
     expect(await screen.findByText('Unknown stage: NOPE')).toBeInTheDocument();
+  });
+
+  it('shows the stage-gate modal instead of a toast when the server blocks the move', async () => {
+    const err = new Error('There is no invoice on this lead yet.');
+    err.status = 409;
+    err.data = {
+      error: err.message,
+      gate: {
+        kind: 'block',
+        code: 'create_invoice',
+        title: 'Create an invoice',
+        message: err.message,
+        actionLabel: 'Create invoice',
+        jobId: 3,
+      },
+    };
+    api.put.mockRejectedValue(err);
+    render(<MemoryRouter><Pipeline /></MemoryRouter>);
+    fireEvent.dragStart((await screen.findByText(/Dave Whitfield/)).closest('[data-customer-id]'));
+    fireEvent.drop(document.querySelector('[data-stage="PAID"]'));
+    expect(await screen.findByText('Create an invoice')).toBeInTheDocument();
+    expect(screen.queryByText('There is no invoice on this lead yet.')).toBeInTheDocument();
+    expect(screen.queryByText('Moved to Paid')).not.toBeInTheDocument();
   });
 });
 

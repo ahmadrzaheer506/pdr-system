@@ -99,11 +99,9 @@ export default function InvoiceTaxDetail({ invoice, onClose, onSaved, onError, o
         </div>
 
         <InvoiceTaxSummary invoice={invoice} />
-        {invoice.status !== 'draft' && (
-          <p className="text-sm text-slate-600">
-            Paid {money(invoice.amount_paid || 0)} · Outstanding {money(invoice.outstanding ?? invoiceOutstanding(invoice))}
-          </p>
-        )}
+        <p className="text-sm text-slate-600">
+          Paid {money(invoice.amount_paid || 0)} · Outstanding {money(invoice.outstanding ?? invoiceOutstanding(invoice))}
+        </p>
 
         {invoice.vat_treatment === 'reverse_charge' && notice && (
           <p className="text-xs text-amber-800 bg-amber-50 rounded-lg px-3 py-2" role="note">

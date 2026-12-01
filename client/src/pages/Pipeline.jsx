@@ -4,6 +4,12 @@ import { ArrowRight, Check, ChevronDown, Clock, MapPin, Search, X } from 'lucide
 import { money, fmtTimeAgo, api } from '../lib/api';
 import { EmptyState, PageLoading, Toast, useToast } from '../components/ui.jsx';
 import LostReasonModal from '../components/LostReasonModal.jsx';
+import StageGateModal from '../components/StageGateModal.jsx';
+import QuoteBuilder from '../components/QuoteBuilder.jsx';
+import BookVisit from '../components/BookVisit.jsx';
+import JobModal from '../components/JobModal.jsx';
+import { gateFromError, runStageGateAction } from '../lib/stageGate';
+import { ROLES } from '../lib/roles';
 import { stallLevel, sumPipelineTotals } from '../lib/pipelineBoard.js';
 import { leadPath } from '../lib/customerRoutes.js';
 import { leadDisplayName } from '../lib/leads.js';
@@ -524,6 +530,14 @@ export default function Pipeline() {
   const [overStage, setOverStage] = useState(null);
   const [pendingLost, setPendingLost] = useState(null);
   const [lostSaving, setLostSaving] = useState(false);
+  const [stageGate, setStageGate] = useState(null);
+  const [stageGateBusy, setStageGateBusy] = useState(false);
+  const [gateMove, setGateMove] = useState(null);
+  const [quoteModal, setQuoteModal] = useState(false);
+  const [visitModal, setVisitModal] = useState(false);
+  const [openJob, setOpenJob] = useState(null);
+  const [quoteCustomer, setQuoteCustomer] = useState(null);
+  const [staff, setStaff] = useState([]);
   const { toast, show } = useToast();
 
   const load = () => api.get(boardQuery(params)).then(setData).catch((err) => {
@@ -570,9 +584,17 @@ export default function Pipeline() {
       await api.put(`/customers/${customerId}/stage`, { stage: toStage, lead_id: cardId, ...extra });
       const label = data?.labels?.[toStage] || toStage.replace(/_/g, ' ');
       show(from === toStage ? 'Order updated' : `Moved to ${label}`);
+      return true;
     } catch (err) {
+      const gate = gateFromError(err);
+      await load();
+      if (gate) {
+        setGateMove({ customerId, leadId: cardId, toStage, card });
+        setStageGate(gate);
+        return false;
+      }
       show(err.message, 'error');
-      load();
+      return false;
     }
   };
 
@@ -585,6 +607,54 @@ export default function Pipeline() {
       return;
     }
     moveStage(customerId, toStage, { before_id: beforeId });
+  };
+
+  const closeStageGate = () => {
+    if (stageGateBusy) return;
+    setStageGate(null);
+    setGateMove(null);
+  };
+
+  const runStageGate = async () => {
+    if (!stageGate || !gateMove) return;
+    setStageGateBusy(true);
+    try {
+      const result = await runStageGateAction(api, stageGate, {
+        confirmStage: () => moveStage(gateMove.leadId, gateMove.toStage, {
+          before_id: null,
+          confirm_stage: true,
+        }),
+      });
+      if (result.keepOpen) return;
+      const pending = gateMove;
+      setStageGate(null);
+      if (result.open === 'visit') setVisitModal(true);
+      if (result.open === 'quote') {
+        try {
+          const d = await api.get(`/customers/${pending.customerId}`);
+          setQuoteCustomer(d.customer || d);
+        } catch {
+          setQuoteCustomer({ id: pending.customerId, name: pending.card?.name });
+        }
+        setQuoteModal(true);
+      }
+      if (result.open === 'job') {
+        api.get('/settings/users')
+          .then((d) => setStaff((d.users || []).filter((u) => u.role === ROLES.STAFF)))
+          .catch(() => setStaff([]));
+        setOpenJob(result.jobId);
+      }
+      if (result.toast) show(result.toast);
+      if (result.retryStage && pending) {
+        await moveStage(pending.leadId, pending.toStage, { before_id: null });
+      } else if (result.toast) {
+        load();
+      }
+    } catch (err) {
+      show(err.message, 'error');
+    } finally {
+      setStageGateBusy(false);
+    }
   };
 
   const confirmLost = async (payload) => {
@@ -679,6 +749,36 @@ export default function Pipeline() {
         onClose={() => setPendingLost(null)}
         onConfirm={confirmLost}
         saving={lostSaving}
+      />
+      <StageGateModal
+        gate={stageGate}
+        busy={stageGateBusy}
+        onClose={closeStageGate}
+        onAction={runStageGate}
+      />
+      <QuoteBuilder
+        open={quoteModal}
+        onClose={() => setQuoteModal(false)}
+        customerId={gateMove?.customerId}
+        customer={quoteCustomer}
+        leadId={gateMove?.leadId || null}
+        lead={gateMove?.card || null}
+        onSaved={() => { setQuoteModal(false); load(); show('Quote saved'); }}
+      />
+      <BookVisit
+        open={visitModal}
+        onClose={() => setVisitModal(false)}
+        customerId={gateMove?.customerId}
+        leadId={gateMove?.leadId || null}
+        lead={gateMove?.card || null}
+        onSaved={() => { setVisitModal(false); load(); show('Visit booked'); }}
+      />
+      <JobModal
+        jobId={openJob}
+        onClose={() => setOpenJob(null)}
+        onChanged={load}
+        staff={staff}
+        from="pipeline"
       />
       <Toast {...toast} />
     </div>

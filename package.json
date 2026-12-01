@@ -14,6 +14,7 @@
     "build": "npm run build --prefix client",
     "seed": "node server/seed.js",
     "seed:clean": "node server/seed.js --clean",
+    "backfill:invoiced-paid": "node server/scripts/backfill-invoiced-paid.js",
     "start": "node server/index.js",
     "deploy": "bash scripts/deploy.sh",
     "deploy:staging": "bash scripts/deploy-staging.sh"

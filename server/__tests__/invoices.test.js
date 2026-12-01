@@ -462,18 +462,21 @@ describe('POST /api/invoices/:id/send (requirement 11.3)', () => {
 describe('GET /api/invoices/summary (requirement 11.4)', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  test('returns outstanding, overdue and paid-in-full count from due_now', async () => {
-    Invoice.findOne
-      .mockResolvedValueOnce({ v: 1200 })
-      .mockResolvedValueOnce({ v: 400, c: 2 });
+  test('returns outstanding, overdue, invoiced and paid totals', async () => {
+    Invoice.findOne.mockImplementation(async (opts) => {
+      if (opts.where?.status === 'overdue') return { v: 400, c: 2 };
+      return { v: 1200, c: 0 };
+    });
     Invoice.count.mockResolvedValue(5);
 
     const res = await request(app).get('/api/invoices/summary');
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
+      invoiced: 1200,
       outstanding: 1200,
       overdue: 400,
       overdue_count: 2,
+      paid_total: 1200,
       paid_count: 5,
     });
   });
@@ -503,6 +506,7 @@ describe('POST /api/invoices/:id/payment (requirement 11.4)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     InvoicePayment.create.mockImplementation(async (row) => ({ id: 99, ...row }));
+    InvoicePayment.findAll.mockResolvedValue([]);
   });
 
   test('logs a ledger row and marks part-paid below due_now', async () => {
@@ -558,11 +562,14 @@ describe('POST /api/invoices/:id/payment (requirement 11.4)', () => {
     expect(InvoicePayment.create).toHaveBeenCalledWith(expect.objectContaining({ amount: 500 }));
   });
 
-  test('rejects payment on a draft', async () => {
-    Invoice.findByPk.mockResolvedValue(sentInvoice({ status: 'draft' }));
+  test('records payment on a draft so manual invoices can be marked paid', async () => {
+    const row = sentInvoice({ status: 'draft' });
+    Invoice.findByPk.mockResolvedValue(row);
+    InvoicePayment.findAll.mockResolvedValue([{ amount: 10 }]);
     const res = await request(app).post('/api/invoices/12/payment').send({ amount: 10 });
-    expect(res.status).toBe(400);
-    expect(InvoicePayment.create).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(InvoicePayment.create).toHaveBeenCalled();
+    expect(row.update).toHaveBeenCalledWith(expect.objectContaining({ amount_paid: 10, status: 'part_paid' }));
   });
 
   test('rejects payment on a paid invoice', async () => {
