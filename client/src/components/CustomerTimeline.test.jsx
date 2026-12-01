@@ -140,6 +140,24 @@ describe('CustomerTimeline (requirement 2.3)', () => {
     expect(screen.queryByText('Photo')).not.toBeInTheDocument();
   });
 
+  it('keeps a real caption under a WhatsApp photo', () => {
+    render(<CustomerTimeline customerId={9} items={[{
+      id: 'message-photo-caption',
+      type: 'message',
+      at: '2026-12-01T18:14:00Z',
+      summary: 'Think it is under the tiles here',
+      meta: {
+        channel: 'whatsapp',
+        direction: 'in',
+        status: 'received',
+        type: 'image',
+        file_id: 41,
+        mime: 'image/jpeg',
+      },
+    }]} />);
+    expect(screen.getByText('Think it is under the tiles here')).toBeInTheDocument();
+  });
+
   it('does not show the old [image message] placeholder on the timeline', () => {
     render(<CustomerTimeline customerId={9} items={[{
       id: 'message-old-photo',
@@ -196,7 +214,9 @@ describe('CustomerTimeline (requirement 2.3)', () => {
       },
     }]} />);
     expect(screen.queryByText('[audio message]')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Voice note')).toHaveAttribute('src', '/api/files/wa-8-53.ogg');
+    const player = screen.getByLabelText('Voice note');
+    expect(player.querySelector('audio')).toHaveAttribute('src', '/api/files/wa-8-53.ogg');
+    expect(screen.getByRole('button', { name: /play voice note/i })).toBeInTheDocument();
   });
 
   it('offers a download for an inbound document', () => {
@@ -217,6 +237,8 @@ describe('CustomerTimeline (requirement 2.3)', () => {
     }]} />);
     const link = screen.getByRole('link', { name: /download survey.pdf/i });
     expect(link).toHaveAttribute('href', '/api/files/wa-8-54.pdf?download=1');
+    expect(screen.getByText(/pdf · tap to download/i)).toBeInTheDocument();
+    expect(screen.getAllByText('survey.pdf')).toHaveLength(1);
   });
 
   it('labels a historic image placeholder as Photo when the file is gone', () => {

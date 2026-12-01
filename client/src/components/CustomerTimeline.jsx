@@ -6,7 +6,7 @@ import { fmtDateTime, fmtTimeAgo } from '../lib/api';
 import { TIMELINE_LABELS, timelineChannelLabel, timelineStatusLabel } from '../lib/timeline';
 import { websiteEnquiryView } from '../lib/websiteEnquiry.js';
 import WebsiteEnquiryDetails from './WebsiteEnquiryDetails.jsx';
-import MessageMedia, { mediaUrl, mediaKind, isGenericMediaLabel } from './MessageMedia.jsx';
+import MessageMedia, { shouldHideMediaCaption } from './MessageMedia.jsx';
 
 const MEDIA_SUMMARY = {
   image: 'Photo',
@@ -56,7 +56,6 @@ function MessageBubble({ item, customerId }) {
   const enquiry = websiteEnquiryView(lead);
   const bubbleWidth = enquiry ? 'w-full max-w-full' : 'w-full max-w-full sm:max-w-[85%]';
   const summary = humanMessageSummary(item.summary);
-  const hasMedia = !!(mediaUrl(customerId, item.meta) && mediaKind(item.meta, item.summary));
   return (
     <div className={`flex ${out ? 'justify-end' : 'justify-start'}`}>
       <div className={`${bubbleWidth} min-w-0 rounded-xl px-3 py-2.5 text-sm sm:px-3.5 ${out ? 'bg-navy-900 text-white' : 'bg-slate-100 text-slate-800'}`}>
@@ -73,7 +72,7 @@ function MessageBubble({ item, customerId }) {
         ) : (
           <>
             <MessageMedia customerId={customerId} meta={item.meta} summary={summary} dark={out} />
-            {summary && !(hasMedia && isGenericMediaLabel(summary)) && (
+            {summary && !shouldHideMediaCaption(summary, item.meta, customerId) && (
               <p className="min-w-0 break-words whitespace-pre-wrap">{summary}</p>
             )}
           </>
