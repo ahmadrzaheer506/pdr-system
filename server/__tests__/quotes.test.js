@@ -765,7 +765,7 @@ describe('POST /api/quotes/:id/send (requirement 6.7)', () => {
       }
       return null;
     });
-    sendToCustomer.mockResolvedValue({ simulated: true });
+    sendToCustomer.mockResolvedValue({ simulated: false, status: 'sent', waId: 'wamid.quote' });
   });
 
   test('sends a draft quote and records the channel', async () => {
@@ -817,6 +817,36 @@ describe('POST /api/quotes/:id/send (requirement 6.7)', () => {
     expect(quoteRow.update).not.toHaveBeenCalledWith(expect.objectContaining({ status: 'sent' }));
     const quickbooks = require('../integrations/quickbooks');
     expect(quickbooks.pushEstimate).not.toHaveBeenCalled();
+    const { setStage, logActivity } = require('../services/pipeline');
+    expect(setStage).not.toHaveBeenCalled();
+    expect(logActivity).toHaveBeenCalledWith(
+      9, 1, 'quote_send_failed',
+      expect.stringMatching(/WhatsApp failed for quote Q-2026-0017/),
+      'quote', 7,
+    );
+  });
+
+  test('does not move the lead to Quoted when Meta never confirms the WhatsApp id', async () => {
+    sendToCustomer.mockResolvedValue({ simulated: false, status: 'sent', waId: null, messageId: 9 });
+    const quoteRow = {
+      id: 7,
+      customer_id: 9,
+      ref: 'Q-2026-0018',
+      title: 'Test',
+      total: 158,
+      status: 'draft',
+      valid_until: '2026-10-01',
+      toJSON() { return { ...this }; },
+      update: jest.fn(async function patch(fields) { Object.assign(this, fields); }),
+    };
+    Quote.findByPk.mockResolvedValue(quoteRow);
+    contacts.loadCustomerWithContacts.mockResolvedValue({ id: 9, name: 'Jim Gibbs' });
+
+    const res = await request(app).post('/api/quotes/7/send').send({ channels: ['whatsapp'] });
+    expect(res.status).toBe(400);
+    expect(quoteRow.update).not.toHaveBeenCalledWith(expect.objectContaining({ status: 'sent' }));
+    const { setStage } = require('../services/pipeline');
+    expect(setStage).not.toHaveBeenCalled();
   });
 
   test('attaches a regenerated PDF URL so WhatsApp cannot reuse a cached file', async () => {
@@ -846,6 +876,12 @@ describe('POST /api/quotes/:id/send (requirement 6.7)', () => {
       expect.objectContaining({
         docName: 'Q-2026-0030.pdf',
         docUrl: expect.stringMatching(/quote-Q-2026-0030-rev2\.pdf$/),
+        allowTextFallback: false,
+        quoteId: 30,
+        quoteRef: 'Q-2026-0030',
+        templateHeaderDocument: expect.objectContaining({
+          filename: 'Q-2026-0030.pdf',
+        }),
       }),
     );
     const { removeStoredPdf } = require('../services/pdf');

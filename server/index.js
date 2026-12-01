@@ -106,6 +106,10 @@ async function start() {
     console.log(`  Server running on http://${HOST}:${PORT}`);
     console.log(`  Data dir: ${DATA_DIR}\n`);
     setTimeout(runAutomationCycle, 4000);
+    const whatsapp = require('./integrations/whatsapp');
+    whatsapp.ensureAppSubscription().catch((err) => {
+      console.error('[whatsapp] subscribe_apps_failed', err && err.message);
+    });
   });
 }
 

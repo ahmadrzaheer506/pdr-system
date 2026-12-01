@@ -422,8 +422,8 @@ function buildQuote(doc, quote, customer, company, uk = {}) {
 
   // Warranty & insurance
   y = sectionHeading(doc, y, 'Guarantee and insurance');
-  if (quote.warranty_text) {
-    const text = String(quote.warranty_text).replace('{years}', quote.warranty_years || 10);
+  if (Number(quote.warranty_years) > 0 && quote.warranty_text) {
+    const text = String(quote.warranty_text).replace('{years}', quote.warranty_years);
     y = paragraph(doc, y, text, { gap: 4 });
   }
   const insLines = [];

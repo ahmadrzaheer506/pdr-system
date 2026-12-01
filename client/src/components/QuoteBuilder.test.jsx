@@ -240,18 +240,56 @@ describe('QuoteBuilder', () => {
     expect(due).toHaveValue('On written acceptance of this quotation');
   });
 
-  it('keeps guarantee terms in their own section (requirement 6.5)', async () => {
+  it('starts a new quote with guarantee off, no deposit, full balance, and blank exclusions', async () => {
     const user = userEvent.setup();
     render(
       <QuoteBuilder open onClose={() => {}} customerId={1} customer={CUSTOMER} onSaved={() => {}} />
     );
     await screen.findByLabelText(/^item 1$/i);
-    expect(screen.getByText(/10 year guarantee/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Off$/)).toBeInTheDocument();
     expect(screen.getByText(/2 payment stages/)).toBeInTheDocument();
-    expect(screen.queryByText(/10yr guarantee/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/10 year guarantee/i)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Guarantee terms/i }));
+    expect(screen.getByRole('button', { name: /^off$/i })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByLabelText(/Guarantee \(years\)/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^on$/i }));
     expect(screen.getByLabelText(/Guarantee \(years\)/i)).toHaveValue(10);
     expect(screen.getByLabelText(/Guarantee wording/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Payment schedule/i }));
+    expect(screen.getByLabelText(/stage 1 percent/i)).toHaveValue('0');
+    expect(screen.getByLabelText(/stage 2 percent/i)).toHaveValue('100');
+    expect(screen.getByLabelText(/what's not included/i)).toHaveValue('');
+  });
+
+  it('keeps guarantee terms on an existing quote that already has a guarantee', async () => {
+    const user = userEvent.setup();
+    render(
+      <QuoteBuilder
+        open
+        onClose={() => {}}
+        customerId={1}
+        customer={CUSTOMER}
+        existingQuote={{
+          title: 'Felt replacement',
+          items: [{ description: 'Felt', qty: 1, unit_price: 180, vat_code: 'standard', kind: 'materials' }],
+          warranty_years: 10,
+          warranty_text: 'All workmanship guaranteed for {years} years from completion.',
+          exclusions: 'Parking charges',
+          payment_schedule: [
+            { label: 'Deposit on acceptance', percent: 25, trigger: 'On written acceptance of this quotation' },
+            { label: 'Balance on completion', percent: 75, trigger: 'On practical completion of the works' },
+          ],
+        }}
+        onSaved={() => {}}
+      />
+    );
+    await screen.findByDisplayValue('Felt replacement');
+    expect(screen.getByText(/10 year guarantee/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Guarantee terms/i }));
+    expect(screen.getByLabelText(/Guarantee \(years\)/i)).toHaveValue(10);
+    await user.click(screen.getByRole('button', { name: /Payment schedule/i }));
+    expect(screen.getByLabelText(/stage 1 percent/i)).toHaveValue('25');
+    expect(screen.getByLabelText(/what's not included/i)).toHaveValue('Parking charges');
   });
 
   it('lists optional extras after the works total and never includes them', async () => {

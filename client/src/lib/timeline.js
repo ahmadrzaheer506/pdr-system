@@ -29,6 +29,7 @@ export function timelineChannelLabel(item) {
 
 export function timelineStatusLabel(status) {
   if (status === 'sent') return 'Sent';
+  if (status === 'delivered' || status === 'read') return 'Delivered';
   if (status === 'failed' || status === 'error') return 'Failed';
   if (status === 'simulated') return 'Not delivered';
   if (status === 'received') return 'Received';

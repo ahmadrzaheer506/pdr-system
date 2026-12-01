@@ -14,6 +14,7 @@ describe('timeline labels (requirement 2.3)', () => {
     expect(timelineChannelLabel({ type: 'message', meta: { channel: 'email' } })).toBe('Email');
     expect(timelineChannelLabel({ type: 'message', meta: { channel: 'website' } })).toBe('Website');
     expect(timelineStatusLabel('sent')).toBe('Sent');
+    expect(timelineStatusLabel('delivered')).toBe('Delivered');
     expect(timelineStatusLabel('failed')).toBe('Failed');
     expect(timelineStatusLabel('simulated')).toBe('Not delivered');
     expect(timelineStatusLabel('received')).toBe('Received');

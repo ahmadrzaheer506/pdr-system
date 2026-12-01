@@ -35,14 +35,15 @@ function rethrowSendError(err, extras = {}) {
  * Templates for business-initiated sends; free text only after a template miss,
  * not after a 24h / token / allow-list failure.
  */
-async function sendWhatsAppTextOrTemplate(destPhone, body, template, templateParams, meta_) {
+async function sendWhatsAppTextOrTemplate(destPhone, body, template, templateParams, meta_, allowTextFallback = true, headerDocument = null) {
   if (template) {
     try {
-      const result = await whatsapp.sendTemplate(destPhone, template, templateParams);
+      const result = await whatsapp.sendTemplate(destPhone, template, templateParams, { headerDocument });
       meta_.template = template;
       return result;
     } catch (err) {
-      if (whatsapp.isFatalGraphError(err)) throw err;
+      if (whatsapp.isFatalGraphError(err) || !allowTextFallback) throw err;
+      whatsapp.logWhatsApp?.('info', 'template_fallback_text', { to: destPhone, template, error: err.message });
       return whatsapp.sendText(destPhone, body);
     }
   }
@@ -53,7 +54,7 @@ async function sendWhatsAppTextOrTemplate(destPhone, body, template, templatePar
  * Send an outbound message to a customer on a channel.
  * kind: 'text' | 'document'. Returns the created message row id + simulated flag.
  */
-async function sendToCustomer(customerId, channel, body, { userId = null, docUrl = null, docName = null, template = null, templateParams = [], subject = null, attachments = [], phone: phoneOverride = null, email: emailOverride = null, leadId = null } = {}) {
+async function sendToCustomer(customerId, channel, body, { userId = null, docUrl = null, docName = null, template = null, templateParams = [], templateHeaderDocument = null, subject = null, attachments = [], phone: phoneOverride = null, email: emailOverride = null, leadId = null, allowTextFallback = true, quoteId = null, quoteRef = null } = {}) {
   const customer = await contacts.loadCustomerWithContacts(customerId);
   if (!customer) throw new Error('Customer not found');
   let destPhone = phoneOverride;
@@ -71,10 +72,15 @@ async function sendToCustomer(customerId, channel, body, { userId = null, docUrl
 
   let result = { simulated: true };
   let meta_ = {};
+  if (quoteId) meta_.quote_id = quoteId;
+  if (quoteRef) meta_.quote_ref = quoteRef;
 
   try {
     if (channel === 'whatsapp') {
       if (!destPhone) throw new Error('Customer has no phone number on record');
+      whatsapp.logWhatsApp?.('info', 'send_start', {
+        customerId, quoteId: quoteId || null, quoteRef: quoteRef || null, to: destPhone, template: template || null,
+      });
       const attachPdf = docUrl && whatsapp.canMetaFetchMedia(docUrl);
       if (docUrl && !attachPdf) {
         meta_.pdf_skipped = whatsapp.LOCALHOST_PDF_WARNING;
@@ -85,10 +91,13 @@ async function sendToCustomer(customerId, channel, body, { userId = null, docUrl
        * let a document error stop the template.
        */
       if (template) {
-        result = await sendWhatsAppTextOrTemplate(destPhone, body, template, templateParams, meta_);
-        if (attachPdf) {
+        result = await sendWhatsAppTextOrTemplate(
+          destPhone, body, template, templateParams, meta_, allowTextFallback, templateHeaderDocument,
+        );
+        if (attachPdf && !templateHeaderDocument) {
           try {
-            await whatsapp.sendDocument(destPhone, docUrl, docName || 'document.pdf', body);
+            const docResult = await whatsapp.sendDocument(destPhone, docUrl, docName || 'document.pdf', body);
+            if (docResult && docResult.wa_id) meta_.wa_doc_id = docResult.wa_id;
           } catch (err) {
             meta_.pdf_skipped = err.message;
           }
@@ -99,10 +108,10 @@ async function sendToCustomer(customerId, channel, body, { userId = null, docUrl
         } catch (err) {
           if (err.graphCode !== 131053) throw err;
           meta_.pdf_skipped = err.message;
-          result = await sendWhatsAppTextOrTemplate(destPhone, body, template, templateParams, meta_);
+          result = await sendWhatsAppTextOrTemplate(destPhone, body, template, templateParams, meta_, allowTextFallback);
         }
       } else {
-        result = await sendWhatsAppTextOrTemplate(destPhone, body, template, templateParams, meta_);
+        result = await sendWhatsAppTextOrTemplate(destPhone, body, template, templateParams, meta_, allowTextFallback);
       }
     } else if (channel === 'email') {
       if (!destEmail) throw new Error('Customer has no email address on record');
@@ -125,6 +134,9 @@ async function sendToCustomer(customerId, channel, body, { userId = null, docUrl
       throw new Error(`Unknown channel: ${channel}`);
     }
   } catch (err) {
+    whatsapp.logWhatsApp?.('error', 'send_failed', {
+      customerId, channel, quoteId: quoteId || null, quoteRef: quoteRef || null, error: err.message, graphCode: err.graphCode || null,
+    });
     if (isAddressingError(err)) throw err;
     meta_.error = err.message;
     const created = await Message.create({
@@ -141,6 +153,7 @@ async function sendToCustomer(customerId, channel, body, { userId = null, docUrl
   }
 
   if (docUrl) meta_.document = docName;
+  if (result && result.wa_id) meta_.wa_id = result.wa_id;
   const status = channel === 'note' || channel === 'phone' ? 'logged' : result.simulated ? 'simulated' : 'sent';
   const created = await Message.create({
     customer_id: customerId,
@@ -152,11 +165,15 @@ async function sendToCustomer(customerId, channel, body, { userId = null, docUrl
     user_id: userId,
   });
   await Customer.update({ updated_at: new Date() }, { where: { id: customerId } });
+  whatsapp.logWhatsApp?.('info', 'send_saved', {
+    customerId, channel, quoteId: quoteId || null, status, simulated: !!result.simulated, waId: result.wa_id || null, messageId: created.id,
+  });
   return {
     messageId: created.id,
     simulated: !!result.simulated,
     status,
     channel,
+    waId: result.wa_id || null,
     warning: meta_.pdf_skipped || null,
   };
 }

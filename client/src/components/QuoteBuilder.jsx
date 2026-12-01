@@ -20,6 +20,23 @@ const blankItem = () => ({
   catalogue_id: null,
 });
 
+const DEFAULT_GUARANTEE_YEARS = 10;
+
+function newQuotePaymentSchedule() {
+  return [
+    { label: 'Deposit on acceptance', percent: 0, trigger: 'On written acceptance of this quotation' },
+    { label: 'Balance on completion', percent: 100, trigger: 'On practical completion of the works' },
+  ];
+}
+
+function parseJsonField(value, fallback) {
+  if (value == null || value === '') return fallback;
+  if (typeof value === 'string') {
+    try { return JSON.parse(value); } catch { return fallback; }
+  }
+  return value;
+}
+
 const KIND_OPTIONS = [
   { kind: 'both', label: 'Mixed' },
   { kind: 'labour', label: 'Labour' },
@@ -81,12 +98,12 @@ export default function QuoteBuilder({ open, onClose, customerId, customer, lead
       cis_applies: existingQuote ? !!existingQuote.cis_applies : tax.cis_applies,
       cis_rate: existingQuote?.cis_rate ?? tax.cis_rate,
       retention_percent: existingQuote?.retention_percent ?? tax.retention_percent,
-      payment_schedule: existingQuote?.payment_schedule
-        ? (typeof existingQuote.payment_schedule === 'string' ? JSON.parse(existingQuote.payment_schedule) : existingQuote.payment_schedule)
-        : (d.payment_schedule || []),
+      payment_schedule: existingQuote
+        ? parseJsonField(existingQuote.payment_schedule, [])
+        : newQuotePaymentSchedule(),
       inclusions: existingQuote?.inclusions ?? d.inclusions ?? '',
-      exclusions: existingQuote?.exclusions ?? d.exclusions ?? '',
-      warranty_years: existingQuote?.warranty_years ?? d.warranty_years ?? 10,
+      exclusions: existingQuote ? (existingQuote.exclusions ?? '') : '',
+      warranty_years: existingQuote ? (existingQuote.warranty_years ?? 0) : 0,
       warranty_text: existingQuote?.warranty_text ?? d.warranty_text ?? '',
       lead_time: existingQuote?.lead_time ?? d.lead_time ?? '',
       duration_estimate: existingQuote?.duration_estimate ?? '',
@@ -522,17 +539,47 @@ export default function QuoteBuilder({ open, onClose, customerId, customer, lead
         </Section>
 
         <Section open={showGuarantee} onToggle={() => setShowGuarantee(!showGuarantee)} title="Guarantee terms"
-          summary={`${form.warranty_years || 0} year guarantee`}>
+          summary={Number(form.warranty_years) > 0 ? `${form.warranty_years} year guarantee` : 'Off'}>
           <div className="space-y-3">
             <div>
-              <label className="label" htmlFor="quote-warranty-years">Guarantee (years)</label>
-              <input id="quote-warranty-years" className="input" type="number" min="0" value={form.warranty_years} onChange={(e) => set('warranty_years', Number(e.target.value))} />
+              <p className="label">Guarantee</p>
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5" role="group" aria-label="Guarantee">
+                <button
+                  type="button"
+                  aria-pressed={!(Number(form.warranty_years) > 0)}
+                  className={`rounded-md px-3 py-1.5 text-sm font-medium ${Number(form.warranty_years) > 0 ? 'text-slate-500 hover:text-slate-800' : 'bg-white text-slate-900 shadow-sm'}`}
+                  onClick={() => set('warranty_years', 0)}
+                >
+                  Off
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={Number(form.warranty_years) > 0}
+                  className={`rounded-md px-3 py-1.5 text-sm font-medium ${Number(form.warranty_years) > 0 ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                  onClick={() => setForm((f) => ({
+                    ...f,
+                    warranty_years: Number(f.warranty_years) > 0 ? f.warranty_years : (Number(options?.defaults?.warranty_years) > 0 ? Number(options.defaults.warranty_years) : DEFAULT_GUARANTEE_YEARS),
+                    warranty_text: f.warranty_text || options?.defaults?.warranty_text || '',
+                  }))}
+                >
+                  On
+                </button>
+              </div>
+              <p className="text-xs text-slate-400 mt-1">Off by default. Turn it on for larger jobs that carry a workmanship guarantee.</p>
             </div>
-            <div>
-              <label className="label" htmlFor="quote-warranty-text">Guarantee wording</label>
-              <textarea id="quote-warranty-text" className="input" rows={3} value={form.warranty_text} onChange={(e) => set('warranty_text', e.target.value)} />
-              <p className="text-xs text-slate-400 mt-1">Use {'{years}'} where the number of years should appear on the PDF.</p>
-            </div>
+            {Number(form.warranty_years) > 0 && (
+              <>
+                <div>
+                  <label className="label" htmlFor="quote-warranty-years">Guarantee (years)</label>
+                  <input id="quote-warranty-years" className="input" type="number" min="1" value={form.warranty_years} onChange={(e) => set('warranty_years', Number(e.target.value))} />
+                </div>
+                <div>
+                  <label className="label" htmlFor="quote-warranty-text">Guarantee wording</label>
+                  <textarea id="quote-warranty-text" className="input" rows={3} value={form.warranty_text} onChange={(e) => set('warranty_text', e.target.value)} />
+                  <p className="text-xs text-slate-400 mt-1">Use {'{years}'} where the number of years should appear on the PDF.</p>
+                </div>
+              </>
+            )}
           </div>
         </Section>
 
@@ -598,7 +645,10 @@ export default function QuoteBuilder({ open, onClose, customerId, customer, lead
 
             <div><label className="label">Access required</label><input className="input" value={form.access_requirements} onChange={(e) => set('access_requirements', e.target.value)} placeholder="e.g. Driveway access for scaffold lorry and skip" /></div>
             <div><label className="label">What's included (one per line)</label><textarea className="input" rows={4} value={form.inclusions} onChange={(e) => set('inclusions', e.target.value)} /></div>
-            <div><label className="label">What's not included (one per line)</label><textarea className="input" rows={5} value={form.exclusions} onChange={(e) => set('exclusions', e.target.value)} /></div>
+            <div>
+              <label className="label" htmlFor="quote-exclusions">What's not included (one per line)</label>
+              <textarea id="quote-exclusions" className="input" rows={5} value={form.exclusions} onChange={(e) => set('exclusions', e.target.value)} />
+            </div>
 
             <div>
               <label className="label">Provisional sums</label>

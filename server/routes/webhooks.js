@@ -1,6 +1,7 @@
 const express = require('express');
 const { logIntegrationEvent, Lead } = require('../models');
 const { ingestInbound } = require('../services/messenger');
+const { applyWhatsAppMessageStatuses } = require('../services/whatsappDelivery');
 const email = require('../integrations/email');
 const meta = require('../integrations/meta');
 const websiteEnquiry = require('../services/websiteEnquiry');
@@ -27,9 +28,25 @@ function verifyHandshake(req, res) {
 
 function requireMetaSignature(req, res, next) {
   if (!meta.verifySignature(req.rawBody || Buffer.alloc(0), req.get('x-hub-signature-256'))) {
+    console.error('[whatsapp]', {
+      event: 'webhook_signature_rejected',
+      hasAppSecret: !!process.env.META_APP_SECRET,
+    });
     return res.sendStatus(403);
   }
   next();
+}
+
+function inboundWhatsAppBody(msg) {
+  if (!msg) return '';
+  if (msg.type === 'text') return (msg.text && msg.text.body) || '';
+  if (msg.type === 'button') return (msg.button && msg.button.text) || '';
+  if (msg.type === 'interactive') {
+    return msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || '[interactive reply]';
+  }
+  const caption = msg.image?.caption || msg.document?.caption || msg.video?.caption || msg.caption;
+  if (caption) return String(caption);
+  return `[${msg.type || 'whatsapp'} message]`;
 }
 
 /**
@@ -56,25 +73,40 @@ router.get('/whatsapp', verifyHandshake);
 router.get('/facebook', verifyHandshake);
 
 router.post('/whatsapp', metaJson, requireMetaSignature, async (req, res) => {
+  console.info('[whatsapp]', {
+    event: 'webhook_hit',
+    entries: Array.isArray(req.body?.entry) ? req.body.entry.length : 0,
+    hasAppSecret: !!process.env.META_APP_SECRET,
+  });
   try {
-    const entry = req.body?.entry?.[0]?.changes?.[0]?.value;
-    if (!entry?.messages) {
-      if (entry?.statuses) await logEvent('whatsapp', 'status_update', entry.statuses[0]);
-    } else {
-      const msg = entry.messages[0];
-      const contact = entry.contacts?.[0];
-      const phone = msg.from;
-      const name = contact?.profile?.name || phone;
-      let body = '';
-      if (msg.type === 'text') body = msg.text.body;
-      else if (msg.type === 'button') body = msg.button.text;
-      else if (msg.type === 'interactive') body = msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || '[interactive reply]';
-      else body = `[${msg.type} message]`;
-
-      await ingestInbound({ source: 'whatsapp', channel: 'whatsapp', name, phone: `+${phone}`, body });
-      await logEvent('whatsapp', 'message.received', { phone, type: msg.type });
+    for (const entry of req.body?.entry || []) {
+      for (const change of entry.changes || []) {
+        const value = change.value || {};
+        if (Array.isArray(value.statuses) && value.statuses.length) {
+          await applyWhatsAppMessageStatuses(value.statuses);
+          await logEvent('whatsapp', 'status_update', value.statuses[0]);
+        }
+        const messages = Array.isArray(value.messages) ? value.messages : [];
+        const contact = value.contacts?.[0];
+        for (const msg of messages) {
+          const phone = msg.from;
+          const name = contact?.profile?.name || phone;
+          const body = inboundWhatsAppBody(msg);
+          console.info('[whatsapp]', { event: 'inbound_message', phone, type: msg.type || 'text' });
+          await ingestInbound({
+            source: 'whatsapp',
+            channel: 'whatsapp',
+            name,
+            phone: phone ? (String(phone).startsWith('+') ? String(phone) : `+${phone}`) : null,
+            body,
+            meta: { wa_id: msg.id || null, type: msg.type || 'text' },
+          });
+          await logEvent('whatsapp', 'message.received', { phone, type: msg.type || 'text' });
+        }
+      }
     }
   } catch (err) {
+    console.error('[whatsapp]', { event: 'webhook_error', error: String(err.message) });
     await logEvent('whatsapp', 'webhook.error', { error: String(err.message) }, 'error');
   }
   res.sendStatus(200);

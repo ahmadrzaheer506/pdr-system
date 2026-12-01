@@ -15,6 +15,7 @@ jest.mock('../integrations/whatsapp', () => ({
   LOCALHOST_PDF_WARNING: 'localhost pdf skipped',
   MEDIA_FETCH_ERROR: 'could not download pdf',
   isFatalGraphError: jest.fn((err) => [190, 131030, 131047].includes(err && err.graphCode)),
+  logWhatsApp: jest.fn(),
   sendDocument: jest.fn(),
   sendTemplate: jest.fn(),
   sendText: jest.fn(),
@@ -105,10 +106,41 @@ describe('sendToCustomer WhatsApp', () => {
       templateParams: ['Jim'],
     });
 
-    expect(whatsapp.sendTemplate).toHaveBeenCalledWith('923069158103', 'quote_sent', ['Jim']);
+    expect(whatsapp.sendTemplate).toHaveBeenCalledWith(
+      '923069158103',
+      'quote_sent',
+      ['Jim'],
+      expect.objectContaining({ headerDocument: null }),
+    );
     expect(whatsapp.sendText).not.toHaveBeenCalled();
     expect(result.status).toBe('sent');
     expect(result.warning).toMatch(/24 hours/);
+  });
+
+  test('does not fall back to free text for quotes when the template is missing', async () => {
+    whatsapp.canMetaFetchMedia.mockReturnValue(true);
+    whatsapp.sendTemplate.mockRejectedValue(
+      Object.assign(new Error('template not approved'), { graphCode: 132001 }),
+    );
+
+    await expect(
+      sendToCustomer(9, 'whatsapp', 'Quote body', {
+        template: 'quote_sent',
+        allowTextFallback: false,
+        quoteId: 54,
+        quoteRef: 'Q-2026-0054',
+      }),
+    ).rejects.toMatchObject({ graphCode: 132001, status: 'failed' });
+    expect(whatsapp.sendText).not.toHaveBeenCalled();
+    expect(whatsapp.sendDocument).not.toHaveBeenCalled();
+    expect(Message.create).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'failed',
+      meta: expect.objectContaining({
+        error: 'template not approved',
+        quote_id: 54,
+        quote_ref: 'Q-2026-0054',
+      }),
+    }));
   });
 
   test('does not send free text after a 24-hour re-engagement error', async () => {

@@ -104,20 +104,14 @@ const DEFAULT_SETTINGS = {
     max_shift_hours: 14,
   },
   quote_defaults: {
-    warranty_years: 10,
+    warranty_years: 0,
     warranty_text: 'All workmanship guaranteed for {years} years from completion. Manufacturer material warranties passed to the customer where applicable.',
     lead_time: 'Typically 2–4 weeks from acceptance, subject to weather and current workload.',
     inclusions: 'All labour, materials, scaffolding where specified, and removal of all waste arising from the works.',
-    exclusions: [
-      'Any structural timber repairs found once the covering is stripped (quoted separately if needed)',
-      'Asbestos survey, removal or disposal',
-      'Internal making good, redecoration or plastering',
-      'Works to any area not specifically described above',
-      'Parking charges or permits where these apply',
-    ].join('\n'),
+    exclusions: '',
     payment_schedule: [
-      { label: 'Deposit on acceptance', percent: 25, trigger: 'On written acceptance of this quotation' },
-      { label: 'Balance on completion', percent: 75, trigger: 'On practical completion of the works' },
+      { label: 'Deposit on acceptance', percent: 0, trigger: 'On written acceptance of this quotation' },
+      { label: 'Balance on completion', percent: 100, trigger: 'On practical completion of the works' },
     ],
   },
   followups: {

@@ -12,6 +12,9 @@ jest.mock('../customerFiles', () => {
   };
 });
 jest.mock('../services/messenger', () => ({ ingestInbound: jest.fn() }));
+jest.mock('../services/whatsappDelivery', () => ({
+  applyWhatsAppMessageStatuses: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock('../customerNotes', () => ({
   copyRemark: jest.fn(async () => ({ ok: true })),
 }));
@@ -28,6 +31,7 @@ const crypto = require('crypto');
 const request = require('supertest');
 const express = require('express');
 const { ingestInbound } = require('../services/messenger');
+const { applyWhatsAppMessageStatuses } = require('../services/whatsappDelivery');
 const notes = require('../customerNotes');
 const meta = require('../integrations/meta');
 const webhooks = require('../routes/webhooks');
@@ -93,7 +97,51 @@ describe('inbound webhooks (requirement 3.2)', () => {
       name: 'Dave Whitfield',
       phone: '+447911223344',
       body: 'Leak in the bedroom',
+      meta: expect.objectContaining({ type: 'text' }),
     });
+  });
+
+  test('ingests every inbound WhatsApp message in the payload as a new enquiry', async () => {
+    const res = await request(app).post('/whatsapp').send({
+      entry: [{
+        changes: [{
+          value: {
+            messages: [
+              { from: '447700900111', type: 'text', text: { body: 'Roof leaking' } },
+              { from: '447700900111', type: 'image', image: { caption: 'Photo of the leak' } },
+            ],
+            contacts: [{ profile: { name: 'New Customer' } }],
+          },
+        }],
+      }],
+    });
+    expect(res.status).toBe(200);
+    expect(ingestInbound).toHaveBeenCalledTimes(2);
+    expect(ingestInbound).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      source: 'whatsapp',
+      phone: '+447700900111',
+      body: 'Roof leaking',
+    }));
+    expect(ingestInbound).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      source: 'whatsapp',
+      phone: '+447700900111',
+      body: 'Photo of the leak',
+    }));
+  });
+
+  test('WhatsApp delivery statuses are applied to the outbound message', async () => {
+    const statuses = [{
+      id: 'wamid.fail',
+      status: 'failed',
+      recipient_id: '447896121853',
+      errors: [{ code: 131026, title: 'Message undeliverable' }],
+    }];
+    const res = await request(app).post('/whatsapp').send({
+      entry: [{ changes: [{ value: { statuses } }] }],
+    });
+    expect(res.status).toBe(200);
+    expect(applyWhatsAppMessageStatuses).toHaveBeenCalledWith(statuses);
+    expect(ingestInbound).not.toHaveBeenCalled();
   });
 
   test('Facebook Page message becomes an inbox ingest', async () => {

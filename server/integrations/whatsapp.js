@@ -56,6 +56,12 @@ function waNumber(phone) {
   return p;
 }
 
+function logWhatsApp(level, event, data = {}) {
+  const payload = { event, ...data };
+  if (level === 'error') console.error('[whatsapp]', payload);
+  else console.info('[whatsapp]', payload);
+}
+
 async function graphPost(body) {
   const res = await fetch(`${GRAPH}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
     method: 'POST',
@@ -68,10 +74,24 @@ async function graphPost(body) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const graphErr = data.error || data;
+    logWhatsApp('error', 'graph_error', {
+      http: res.status,
+      to: body && body.to,
+      type: body && body.type,
+      template: body && body.template && body.template.name,
+      code: graphErr && graphErr.code,
+      error: graphErr,
+    });
     const err = new Error(friendlyGraphError(res.status, graphErr));
     err.graphCode = graphErr && graphErr.code;
     throw err;
   }
+  logWhatsApp('info', 'graph_ok', {
+    to: body && body.to,
+    type: body && body.type,
+    template: body && body.template && body.template.name,
+    waId: data.messages && data.messages[0] && data.messages[0].id,
+  });
   return data;
 }
 
@@ -143,18 +163,35 @@ function templateLanguages() {
   const preferred = String(process.env.WHATSAPP_TEMPLATE_LANG || '').trim();
   const langs = [];
   if (preferred) langs.push(preferred);
-  for (const code of ['en_US', 'en_GB']) {
+  for (const code of ['en', 'en_GB', 'en_US']) {
     if (!langs.includes(code)) langs.push(code);
   }
   return langs;
 }
 
-async function sendTemplate(toPhone, templateName, params = []) {
+async function sendTemplate(toPhone, templateName, params = [], options = {}) {
   const to = waNumber(toPhone);
   requireLive();
-  const components = params.length
-    ? [{ type: 'body', parameters: params.map((t) => ({ type: 'text', text: String(t) })) }]
-    : [];
+  const components = [];
+  const headerDoc = options.headerDocument;
+  if (headerDoc && headerDoc.link) {
+    components.push({
+      type: 'header',
+      parameters: [{
+        type: 'document',
+        document: {
+          link: headerDoc.link,
+          filename: headerDoc.filename || 'document.pdf',
+        },
+      }],
+    });
+  }
+  if (params.length) {
+    components.push({
+      type: 'body',
+      parameters: params.map((t) => ({ type: 'text', text: String(t) })),
+    });
+  }
   let lastError = null;
   for (const lang of templateLanguages()) {
     try {
@@ -200,6 +237,35 @@ async function insideServiceWindow(customerId) {
   return !!row;
 }
 
+/**
+ * Meta only POSTs inbound chats when this app is subscribed on the WABA.
+ * Webhook URL alone is not enough — empty subscribed_apps drops every customer message.
+ */
+async function ensureAppSubscription() {
+  const waba = process.env.WHATSAPP_BUSINESS_ACCOUNT_ID;
+  if (!isConfigured() || !waba) return { skipped: true };
+  try {
+    const res = await fetch(`${GRAPH}/${waba}/subscribed_apps`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}` },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      logWhatsApp('error', 'subscribe_apps_failed', {
+        http: res.status,
+        code: data.error && data.error.code,
+        error: data.error && data.error.message,
+      });
+      return { ok: false, error: data.error || data };
+    }
+    logWhatsApp('info', 'subscribe_apps_ok', { waba });
+    return { ok: true };
+  } catch (err) {
+    logWhatsApp('error', 'subscribe_apps_failed', { error: err.message });
+    return { ok: false, error: err.message };
+  }
+}
+
 function status() {
   return {
     id: 'whatsapp',
@@ -223,9 +289,12 @@ module.exports = {
   canMetaFetchMedia,
   friendlyGraphError,
   isFatalGraphError,
+  logWhatsApp,
   sendText,
   sendDocument,
   sendTemplate,
+  templateLanguages,
+  ensureAppSubscription,
   insideServiceWindow,
   waNumber,
   status,

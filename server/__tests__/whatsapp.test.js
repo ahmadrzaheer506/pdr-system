@@ -41,6 +41,26 @@ describe('WhatsApp Graph errors', () => {
     expect(whatsapp.isFatalGraphError({ graphCode: 132001 })).toBe(false);
   });
 
+  test('ensureAppSubscription posts to the WABA subscribed_apps endpoint', async () => {
+    process.env.WHATSAPP_ACCESS_TOKEN = 'token';
+    process.env.WHATSAPP_PHONE_NUMBER_ID = '123';
+    process.env.WHATSAPP_BUSINESS_ACCOUNT_ID = 'waba-9';
+    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ success: true }),
+    });
+    await expect(whatsapp.ensureAppSubscription()).resolves.toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/waba-9\/subscribed_apps$/),
+      expect.objectContaining({ method: 'POST' }),
+    );
+    fetchMock.mockRestore();
+  });
+
+  test('prefers language en then en_GB and en_US so UK templates match', () => {
+    expect(whatsapp.templateLanguages()).toEqual(['en', 'en_GB', 'en_US']);
+  });
+
   test('rejects localhost PDF URLs that Meta cannot download', () => {
     expect(whatsapp.canMetaFetchMedia('http://localhost:4000/public-files/x/quote.pdf')).toBe(false);
     expect(whatsapp.canMetaFetchMedia('https://app.example.com/public-files/x/quote.pdf')).toBe(true);

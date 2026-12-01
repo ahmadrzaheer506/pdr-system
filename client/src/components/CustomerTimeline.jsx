@@ -73,7 +73,7 @@ function RecordEvent({ item }) {
           <span className="text-[11px] text-slate-400">{fmtDateTime(item.at)}</span>
           {item.user_name && <span className="text-[11px] text-slate-400">· {item.user_name}</span>}
         </div>
-        <p className="text-sm text-slate-700 mt-1">{item.summary}</p>
+        <p className={`text-sm mt-1 ${item.meta?.kind === 'quote_send_failed' ? 'text-red-700' : 'text-slate-700'}`}>{item.summary}</p>
       </div>
       <span className="hidden shrink-0 self-start text-[11px] text-slate-400 sm:inline">{fmtTimeAgo(item.at)}</span>
     </div>

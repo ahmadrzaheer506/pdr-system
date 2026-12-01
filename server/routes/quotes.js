@@ -480,17 +480,48 @@ router.post('/:id/send', asyncHandler(async (req, res) => {
   const results = {};
   const errors = [];
 
+  const channelConfirmed = (ch, result) => {
+    if (!result || result.simulated || result.status !== 'sent') return false;
+    if (ch === 'whatsapp' && !result.waId) return false;
+    return true;
+  };
+
   for (const ch of channels) {
     try {
       if (ch === 'whatsapp') {
-        results.whatsapp = await sendToCustomer(customer.id, 'whatsapp', render(templates.quote_sent_whatsapp, vars), {
+        console.info('[whatsapp]', {
+          event: 'quote_send_start',
+          quoteId: quote.id,
+          ref: quote.ref,
+          customerId: customer.id,
+          phone: forDoc.phone || null,
+        });
+        const wa = await sendToCustomer(customer.id, 'whatsapp', render(templates.quote_sent_whatsapp, vars), {
           userId: req.user.id,
           docUrl: publicPdfUrl(filename),
           docName: `${quote.ref}.pdf`,
           template: process.env.WHATSAPP_TEMPLATE_QUOTE || 'quote_sent',
           templateParams: [vars.name],
+          templateHeaderDocument: {
+            link: publicPdfUrl(filename),
+            filename: `${quote.ref}.pdf`,
+          },
           phone: forDoc.phone,
           leadId: quote.lead_id,
+          allowTextFallback: false,
+          quoteId: quote.id,
+          quoteRef: quote.ref,
+        });
+        if (!channelConfirmed('whatsapp', wa)) {
+          throw new Error('WhatsApp did not confirm this quotation was sent. The customer has not received it.');
+        }
+        results.whatsapp = wa;
+        console.info('[whatsapp]', {
+          event: 'quote_send_confirmed',
+          quoteId: quote.id,
+          ref: quote.ref,
+          waId: wa.waId,
+          messageId: wa.messageId,
         });
       } else if (ch === 'email') {
         results.email = await sendToCustomer(customer.id, 'email', render(templates.quote_email_body, vars), {
@@ -502,6 +533,14 @@ router.post('/:id/send', asyncHandler(async (req, res) => {
         });
       }
     } catch (err) {
+      console.error('[whatsapp]', {
+        event: 'quote_send_failed',
+        channel: ch,
+        quoteId: quote.id,
+        ref: quote.ref,
+        error: err.message,
+        graphCode: err.graphCode || null,
+      });
       errors.push(`${ch}: ${err.message}`);
     }
   }
@@ -510,6 +549,16 @@ router.post('/:id/send', asyncHandler(async (req, res) => {
     const detail = errors.length === 1
       ? errors[0].replace(/^(whatsapp|email):\s*/i, '')
       : `Could not send on any channel - ${errors.join('; ')}`;
+    if (channels.includes('whatsapp') && !results.whatsapp) {
+      await logActivity(
+        customer.id,
+        req.user.id,
+        'quote_send_failed',
+        `WhatsApp failed for quote ${quote.ref}: ${detail}`,
+        'quote',
+        quote.id,
+      );
+    }
     return res.status(400).json({ error: detail });
   }
 
