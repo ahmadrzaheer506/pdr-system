@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import JobModal from './JobModal.jsx';
@@ -78,6 +78,32 @@ describe('JobModal (requirement 7.2)', () => {
     expect(screen.getByRole('button', { name: /^scheduled$/i })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: /^completed$/i }));
     expect(api.put).toHaveBeenCalledWith('/jobs/8/status', { status: 'COMPLETED' });
+  });
+
+  it('asks to create an invoice when moving to invoiced without one', async () => {
+    const user = userEvent.setup();
+    const err = new Error('This job does not have an invoice yet.');
+    err.status = 409;
+    err.data = {
+      error: err.message,
+      gate: {
+        kind: 'block',
+        code: 'create_invoice',
+        title: 'Create an invoice',
+        message: err.message,
+        actionLabel: 'Create invoice',
+        jobId: 8,
+      },
+    };
+    api.put.mockRejectedValue(err);
+    api.post.mockResolvedValue({ ref: 'INV-2026-0099' });
+    renderJob(<JobModal jobId={8} onClose={() => {}} onChanged={() => {}} staff={STAFF} />);
+    expect(await screen.findByText('Porch roof rebuild')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^invoiced$/i }));
+    expect(await screen.findByText('This job does not have an invoice yet.')).toBeInTheDocument();
+    const dialogs = screen.getAllByRole('dialog');
+    await user.click(within(dialogs[dialogs.length - 1]).getByRole('button', { name: /^create invoice$/i }));
+    expect(api.post).toHaveBeenCalledWith('/invoices', { job_id: 8 });
   });
 
   it('unschedules in-progress jobs back to the unscheduled queue', async () => {

@@ -19,6 +19,7 @@ const contacts = require('../customerContacts');
 const geocode = require('../geocode');
 const calendarSync = require('../calendarSync');
 const jobLifecycle = require('../jobLifecycle');
+const stageGates = require('../stageGates');
 const multer = require('multer');
 
 const voiceUpload = multer({
@@ -308,6 +309,18 @@ router.put('/:id/status', asyncHandler(async (req, res) => {
   if (!JOB_STATUSES.includes(status)) return res.status(400).json({ error: 'Invalid status' });
   if (!canAdvanceJobStatus(jb.status, status)) {
     return res.status(400).json({ error: 'Job status can only move forward' });
+  }
+  if (status !== jb.status && (status === 'INVOICED' || status === 'PAID')) {
+    let gate = { ok: true };
+    try {
+      gate = await stageGates.evaluateJobStatusMove(jb, status) || { ok: true };
+    } catch (err) {
+      console.error('Job status gate failed', err);
+      gate = { ok: true };
+    }
+    if (!gate.ok) {
+      return res.status(409).json({ error: gate.message, gate });
+    }
   }
   await jb.update({ status, completed_at: status === 'COMPLETED' ? new Date() : jb.completed_at });
   const cust = await Customer.findByPk(jb.customer_id, { attributes: ['stage'] });

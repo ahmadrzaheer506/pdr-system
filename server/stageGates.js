@@ -248,6 +248,52 @@ async function evaluateLeadStageMove(customerId, leadId, fromStage, toStage) {
   }
 }
 
+/**
+ * Job stepper Invoiced / Paid: same invoice rules as the lead dropdown.
+ */
+function evaluateJobInvoice(toStatus, invoice, jobId) {
+  const to = String(toStatus || '');
+  if (to !== 'INVOICED' && to !== 'PAID') return { ok: true };
+  if (to === 'INVOICED') {
+    if (invoice) return { ok: true };
+    return block(
+      'create_invoice',
+      'Create an invoice',
+      'This job does not have an invoice yet. Create an invoice before moving to Invoiced.',
+      'Create invoice',
+      { jobId },
+    );
+  }
+  if (!invoice) {
+    return block(
+      'create_invoice',
+      'Create an invoice',
+      'There is no invoice on this job yet. Create an invoice first, then you can mark it paid.',
+      'Create invoice',
+      { jobId },
+    );
+  }
+  if (invoice.status === 'paid') return { ok: true };
+  return confirm(
+    'pay_invoice',
+    'Mark invoice paid?',
+    `Do you want to record payment in full against ${invoice.ref || 'this invoice'}? The job will move to Paid.`,
+    'Yes, mark paid',
+    { invoiceId: invoice.id, invoice, jobId },
+  );
+}
+
+async function evaluateJobStatusMove(job, toStatus) {
+  if (!job?.id || (toStatus !== 'INVOICED' && toStatus !== 'PAID')) return { ok: true };
+  try {
+    const row = await Invoice.findOne({ where: { job_id: job.id }, order: [['id', 'DESC']] });
+    return evaluateJobInvoice(toStatus, row ? plain(row) : null, job.id);
+  } catch (err) {
+    console.error('Job status invoice gate failed', err);
+    return { ok: true };
+  }
+}
+
 async function applyConfirmedJobStatus(jobId, nextStatus) {
   if (!jobId || !nextStatus) return;
   const job = await Job.findByPk(jobId);
@@ -263,6 +309,8 @@ async function applyConfirmedJobStatus(jobId, nextStatus) {
 module.exports = {
   evaluateSnapshot,
   evaluateLeadStageMove,
+  evaluateJobInvoice,
+  evaluateJobStatusMove,
   applyConfirmedJobStatus,
   pickQuote,
   pickJob,

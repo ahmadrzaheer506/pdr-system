@@ -105,7 +105,7 @@ describe('PUT /api/jobs/:id/status (requirement 7.2)', () => {
     expect(res.body.error).toBe('Job status can only move forward');
   });
 
-  test('paid jobs are settled so they leave Unscheduled', async () => {
+  test('paid jobs are settled so they leave Unscheduled when the invoice is already paid', async () => {
     const row = {
       id: 4,
       title: 'Re-roof',
@@ -115,12 +115,55 @@ describe('PUT /api/jobs/:id/status (requirement 7.2)', () => {
       update: jest.fn(async function patch(fields) { Object.assign(this, fields); }),
     };
     Job.findByPk.mockResolvedValue(row);
-    const { Customer } = require('../models');
+    const { Customer, Invoice } = require('../models');
     Customer.findByPk.mockResolvedValue({ stage: 'COMPLETED' });
+    Invoice.findOne.mockResolvedValue({ id: 12, status: 'paid', ref: 'INV-1' });
 
     const res = await request(app).put('/api/jobs/4/status').send({ status: 'PAID' });
     expect(res.status).toBe(200);
     expect(jobLifecycle.onJobStatusAdvanced).toHaveBeenCalledWith(row, 'PAID', 1);
+  });
+
+  test('blocks invoiced and paid when the job has no invoice', async () => {
+    const row = {
+      id: 4,
+      title: 'Re-roof',
+      status: 'COMPLETED',
+      customer_id: 9,
+      completed_at: new Date(),
+      update: jest.fn(),
+    };
+    Job.findByPk.mockResolvedValue(row);
+    const { Invoice } = require('../models');
+    Invoice.findOne.mockResolvedValue(null);
+
+    const invoiced = await request(app).put('/api/jobs/4/status').send({ status: 'INVOICED' });
+    expect(invoiced.status).toBe(409);
+    expect(invoiced.body.gate.code).toBe('create_invoice');
+    expect(row.update).not.toHaveBeenCalled();
+
+    const paid = await request(app).put('/api/jobs/4/status').send({ status: 'PAID' });
+    expect(paid.status).toBe(409);
+    expect(paid.body.gate.code).toBe('create_invoice');
+  });
+
+  test('asks to record payment when moving to paid with an unpaid invoice', async () => {
+    const row = {
+      id: 4,
+      title: 'Re-roof',
+      status: 'INVOICED',
+      customer_id: 9,
+      update: jest.fn(),
+    };
+    Job.findByPk.mockResolvedValue(row);
+    const { Invoice } = require('../models');
+    Invoice.findOne.mockResolvedValue({ id: 12, status: 'sent', ref: 'INV-1' });
+
+    const res = await request(app).put('/api/jobs/4/status').send({ status: 'PAID' });
+    expect(res.status).toBe(409);
+    expect(res.body.gate.code).toBe('pay_invoice');
+    expect(res.body.gate.invoiceId).toBe(12);
+    expect(row.update).not.toHaveBeenCalled();
   });
 });
 

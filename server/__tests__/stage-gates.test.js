@@ -1,4 +1,4 @@
-const { evaluateSnapshot } = require('../stageGates');
+const { evaluateSnapshot, evaluateJobInvoice } = require('../stageGates');
 
 const visit = (over = {}) => ({ id: 1, status: 'booked', ...over });
 const quote = (over = {}) => ({ id: 2, status: 'sent', ...over });
@@ -96,5 +96,27 @@ describe('evaluateSnapshot (manual pipeline stage)', () => {
   test('enquiry and lost are not gated', () => {
     expect(evaluateSnapshot({ toStage: 'ENQUIRY' }).ok).toBe(true);
     expect(evaluateSnapshot({ toStage: 'LOST' }).ok).toBe(true);
+  });
+});
+
+describe('evaluateJobInvoice (job stepper)', () => {
+  test('invoiced and paid without an invoice ask to create one', () => {
+    expect(evaluateJobInvoice('INVOICED', null, 4).code).toBe('create_invoice');
+    expect(evaluateJobInvoice('PAID', null, 4).code).toBe('create_invoice');
+  });
+
+  test('invoiced is allowed when an invoice exists', () => {
+    expect(evaluateJobInvoice('INVOICED', invoice(), 4).ok).toBe(true);
+  });
+
+  test('paid with an unpaid invoice asks to record payment', () => {
+    const g = evaluateJobInvoice('PAID', invoice(), 4);
+    expect(g.code).toBe('pay_invoice');
+    expect(g.invoiceId).toBe(4);
+    expect(evaluateJobInvoice('PAID', invoice({ status: 'paid' }), 4).ok).toBe(true);
+  });
+
+  test('other job statuses are not gated', () => {
+    expect(evaluateJobInvoice('COMPLETED', null, 4).ok).toBe(true);
   });
 });

@@ -19,6 +19,8 @@ import DatePicker from './DatePicker.jsx';
 import SelectMenu from './SelectMenu.jsx';
 import CrewChips, { CrewFitNotes, CrewConflictNotes } from './CrewChips.jsx';
 import CrewConflictModal from './CrewConflictModal.jsx';
+import StageGateModal from './StageGateModal.jsx';
+import { gateFromError, runStageGateAction } from '../lib/stageGate';
 
 function Panel({ icon: Icon, title, hint, actions, children, className = '' }) {
   return (
@@ -275,6 +277,9 @@ export default function JobModal({ jobId, crewDate, onClose, onChanged, staff = 
   const [savingDates, setSavingDates] = useState(false);
   const [savingCrew, setSavingCrew] = useState(false);
   const [savingStatus, setSavingStatus] = useState('');
+  const [stageGate, setStageGate] = useState(null);
+  const [stageGateBusy, setStageGateBusy] = useState(false);
+  const [pendingStatus, setPendingStatus] = useState(null);
   const [savingPriority, setSavingPriority] = useState(false);
   const [editingPriority, setEditingPriority] = useState(false);
   const crewPanelRef = useRef(null);
@@ -453,15 +458,53 @@ export default function JobModal({ jobId, crewDate, onClose, onChanged, staff = 
     }
   };
   const setStatus = async (status) => {
-    if (!job || job.status === status || !canAdvanceJobStatus(job.status, status) || savingStatus) return;
+    if (!job || job.status === status || !canAdvanceJobStatus(job.status, status) || savingStatus) return false;
     setError('');
     setSavingStatus(status);
     try {
       await api.put(`/jobs/${jobId}/status`, { status });
       onChanged();
       load();
-    } catch (err) { setError(err.message); }
-    finally { setSavingStatus(''); }
+      return true;
+    } catch (err) {
+      const gate = gateFromError(err);
+      if (gate) {
+        setPendingStatus(status);
+        setStageGate(gate);
+        return false;
+      }
+      setError(err.message);
+      return false;
+    } finally { setSavingStatus(''); }
+  };
+
+  const closeStageGate = () => {
+    if (stageGateBusy) return;
+    setStageGate(null);
+    setPendingStatus(null);
+  };
+
+  const runStageGate = async () => {
+    if (!stageGate) return;
+    setStageGateBusy(true);
+    try {
+      const result = await runStageGateAction(api, stageGate);
+      if (result.keepOpen) return;
+      const next = pendingStatus;
+      setStageGate(null);
+      setPendingStatus(null);
+      if (result.toast) setInvoiceNote(result.toast);
+      if (result.retryStage && next) {
+        await setStatus(next);
+      } else {
+        onChanged();
+        load();
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setStageGateBusy(false);
+    }
   };
   const unschedule = async () => {
     if (!job || !canUnscheduleJob(job.status) || savingStatus) return;
@@ -868,6 +911,12 @@ export default function JobModal({ jobId, crewDate, onClose, onChanged, staff = 
         </div>
       )}
     </Modal>
+    <StageGateModal
+      gate={stageGate}
+      busy={stageGateBusy}
+      onClose={closeStageGate}
+      onAction={runStageGate}
+    />
     <CrewConflictModal
       open={crewConflicts.length > 0}
       conflicts={crewConflicts}
