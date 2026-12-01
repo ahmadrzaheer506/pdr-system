@@ -32,6 +32,7 @@ jest.mock('../models', () => {
     CustomerFile: stub(),
     User: stub(),
     AiProposal: stub(),
+    WhatsAppThread: stub(),
   };
 });
 
@@ -46,7 +47,7 @@ const {
 const {
   Lead, Message, Quote, Job, Invoice, Appointment, CustomerNote, CustomerFile,
   Customer, Task, TaskAssignee, AppointmentAssignee, JobAssignment, JobDayAssignment,
-  User,
+  User, WhatsAppThread,
 } = require('../models');
 
 describe('delete warning copy', () => {
@@ -124,7 +125,10 @@ describe('staffDeleteImpact', () => {
 });
 
 describe('destroy helpers', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    WhatsAppThread.findAll.mockResolvedValue([]);
+  });
 
   test('destroyCustomer nulls contact FKs then deletes the customer', async () => {
     Lead.findAll.mockResolvedValue([{ id: 1 }]);
@@ -135,6 +139,26 @@ describe('destroy helpers', () => {
     await destroyCustomer(9);
     expect(Lead.update).toHaveBeenCalled();
     expect(Customer.destroy).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 9 } }));
+  });
+
+  test('destroyCustomer returns the Messages thread to review without blocking the number', async () => {
+    Lead.findAll.mockResolvedValue([]);
+    Quote.findAll.mockResolvedValue([]);
+    Job.findAll.mockResolvedValue([]);
+    Invoice.findAll.mockResolvedValue([]);
+    Appointment.findAll.mockResolvedValue([]);
+    const thread = { status: 'converted', update: jest.fn().mockResolvedValue(undefined) };
+    WhatsAppThread.findAll.mockResolvedValue([thread]);
+    await destroyCustomer(9);
+    expect(thread.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customer_id: null,
+        matched_customer_id: null,
+        lead_id: null,
+        status: 'pending',
+      }),
+      expect.anything(),
+    );
   });
 
   test('destroyStaffUser unassigns work then deletes the user', async () => {

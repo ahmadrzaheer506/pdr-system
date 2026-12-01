@@ -140,6 +140,97 @@ describe('CustomerTimeline (requirement 2.3)', () => {
     expect(screen.queryByText('Photo')).not.toBeInTheDocument();
   });
 
+  it('does not show the old [image message] placeholder on the timeline', () => {
+    render(<CustomerTimeline customerId={9} items={[{
+      id: 'message-old-photo',
+      type: 'message',
+      at: '2026-12-01T19:17:00Z',
+      summary: '[image message]',
+      meta: {
+        channel: 'whatsapp',
+        direction: 'in',
+        status: 'received',
+        type: 'image',
+        stored_name: 'wa-8-51.jpg',
+        mime: 'image/jpeg',
+      },
+    }]} />);
+    expect(screen.queryByText('[image message]')).not.toBeInTheDocument();
+    const img = screen.getByRole('button', { name: /open photo/i }).querySelector('img');
+    expect(img).toHaveAttribute('src', '/api/files/wa-8-51.jpg');
+  });
+
+  it('plays an inbound WhatsApp video when the file is stored', () => {
+    render(<CustomerTimeline customerId={9} items={[{
+      id: 'message-video',
+      type: 'message',
+      at: '2026-12-01T19:00:00Z',
+      summary: 'Video',
+      meta: {
+        channel: 'whatsapp',
+        direction: 'in',
+        status: 'received',
+        type: 'video',
+        stored_name: 'wa-8-52.mp4',
+        mime: 'video/mp4',
+      },
+    }]} />);
+    const video = screen.getByLabelText('Video');
+    expect(video).toHaveAttribute('src', '/api/files/wa-8-52.mp4');
+    expect(screen.queryByText('Video')).not.toBeInTheDocument();
+  });
+
+  it('plays an inbound voice note when the file is stored', () => {
+    render(<CustomerTimeline customerId={9} items={[{
+      id: 'message-audio',
+      type: 'message',
+      at: '2026-12-01T19:00:00Z',
+      summary: '[audio message]',
+      meta: {
+        channel: 'whatsapp',
+        direction: 'in',
+        status: 'received',
+        type: 'audio',
+        stored_name: 'wa-8-53.ogg',
+        mime: 'audio/ogg',
+      },
+    }]} />);
+    expect(screen.queryByText('[audio message]')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Voice note')).toHaveAttribute('src', '/api/files/wa-8-53.ogg');
+  });
+
+  it('offers a download for an inbound document', () => {
+    render(<CustomerTimeline customerId={9} items={[{
+      id: 'message-doc',
+      type: 'message',
+      at: '2026-12-01T19:00:00Z',
+      summary: 'survey.pdf',
+      meta: {
+        channel: 'whatsapp',
+        direction: 'in',
+        status: 'received',
+        type: 'document',
+        stored_name: 'wa-8-54.pdf',
+        mime: 'application/pdf',
+        filename: 'survey.pdf',
+      },
+    }]} />);
+    const link = screen.getByRole('link', { name: /download survey.pdf/i });
+    expect(link).toHaveAttribute('href', '/api/files/wa-8-54.pdf?download=1');
+  });
+
+  it('labels a historic image placeholder as Photo when the file is gone', () => {
+    render(<CustomerTimeline customerId={9} items={[{
+      id: 'message-lost-photo',
+      type: 'message',
+      at: '2026-12-01T19:17:00Z',
+      summary: '[image message]',
+      meta: { channel: 'whatsapp', direction: 'in', status: 'received', type: 'image' },
+    }]} />);
+    expect(screen.queryByText('[image message]')).not.toBeInTheDocument();
+    expect(screen.getByText('Photo')).toBeInTheDocument();
+  });
+
   it('labels property type and roof type on a website enquiry', () => {
     render(<CustomerTimeline items={[{
       id: 'message-web',

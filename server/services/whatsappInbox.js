@@ -33,7 +33,16 @@ const STORE_MIME = Object.freeze({
   'image/jpeg': 'jpg',
   'image/png': 'png',
   'image/webp': 'webp',
+  'image/gif': 'gif',
   'application/pdf': 'pdf',
+  'video/mp4': 'mp4',
+  'video/3gpp': '3gp',
+  'audio/ogg': 'ogg',
+  'audio/opus': 'opus',
+  'audio/mpeg': 'mp3',
+  'audio/mp4': 'm4a',
+  'audio/aac': 'aac',
+  'audio/amr': 'amr',
 });
 
 function displayPhone(raw) {
@@ -121,6 +130,13 @@ function serializeMessage(row) {
   };
 }
 
+async function existingCustomerId(id) {
+  const n = Number(id);
+  if (!Number.isInteger(n) || n < 1) return null;
+  const row = await Customer.findByPk(n, { attributes: ['id'] });
+  return row ? n : null;
+}
+
 async function ingestChannelMessage({ channel = 'whatsapp', name = null, phone = null, body = '', meta = {} }) {
   const ch = normalizeChannel(channel);
   const key = identityKey(ch, phone);
@@ -130,7 +146,7 @@ async function ingestChannelMessage({ channel = 'whatsapp', name = null, phone =
   const storedBody = fallbackBody(body, meta);
   const snippet = previewOf(storedBody);
   const match = matchArgs(ch, shown);
-  const matchedId = match ? await matchCustomer(match) : null;
+  const matchedId = match ? await existingCustomerId(await matchCustomer(match)) : null;
 
   let thread = await WhatsAppThread.findOne({ where: { channel: ch, phone: key } });
   if (!thread) {
@@ -146,13 +162,21 @@ async function ingestChannelMessage({ channel = 'whatsapp', name = null, phone =
       unread_count: 1,
     });
   } else {
+    const liveCustomer = await existingCustomerId(thread.customer_id);
+    const liveMatched = await existingCustomerId(thread.matched_customer_id);
     const patch = {
       last_message_at: new Date(),
       last_preview: snippet,
       unread_count: thread.status === 'ignored' ? thread.unread_count : (Number(thread.unread_count) || 0) + 1,
     };
     if (label && thread.display_name === thread.display_phone) patch.display_name = label;
-    if (matchedId && !thread.matched_customer_id) patch.matched_customer_id = matchedId;
+    if (thread.customer_id && !liveCustomer) {
+      patch.customer_id = null;
+      patch.lead_id = null;
+      if (thread.status === 'converted') patch.status = 'pending';
+    }
+    if (thread.matched_customer_id && !liveMatched) patch.matched_customer_id = matchedId || null;
+    else if (matchedId && !thread.matched_customer_id) patch.matched_customer_id = matchedId;
     await thread.update(patch);
     await thread.reload();
   }
@@ -165,8 +189,14 @@ async function ingestChannelMessage({ channel = 'whatsapp', name = null, phone =
     status: 'received',
   });
 
-  if (thread.status === 'converted' && thread.customer_id) {
-    await ingestInbound({
+  let customerMessageId = null;
+  const liveLinked = await existingCustomerId(thread.customer_id);
+  const liveMatched = await existingCustomerId(thread.matched_customer_id);
+  const crmCustomerId = thread.status === 'ignored'
+    ? null
+    : (liveLinked || matchedId || liveMatched || null);
+  if (crmCustomerId) {
+    const ingested = await ingestInbound({
       source: ch,
       channel: ch,
       name: label,
@@ -174,9 +204,10 @@ async function ingestChannelMessage({ channel = 'whatsapp', name = null, phone =
       email: ch === 'email' ? shown : undefined,
       body: storedBody,
       meta: { ...meta, conversation_thread_id: thread.id, conversation_message_id: waMsg.id },
-      customerId: thread.customer_id,
+      customerId: crmCustomerId,
       createLead: false,
     });
+    customerMessageId = ingested.messageId || null;
   }
 
   if (thread.status !== 'ignored') {
@@ -191,7 +222,8 @@ async function ingestChannelMessage({ channel = 'whatsapp', name = null, phone =
   return {
     threadId: thread.id,
     messageId: waMsg.id,
-    customerId: thread.customer_id || null,
+    customerMessageId,
+    customerId: crmCustomerId,
     leadId: thread.lead_id || null,
     status: thread.status,
   };
@@ -217,7 +249,9 @@ async function attachInboundMedia(msg, result) {
       return;
     }
     const stored_name = `wa-${result.threadId}-${result.messageId}.${ext}`;
-    fs.writeFileSync(path.join(DATA_DIR, 'files', stored_name), downloaded.buffer);
+    const filesDir = path.join(DATA_DIR, 'files');
+    fs.mkdirSync(filesDir, { recursive: true });
+    fs.writeFileSync(path.join(filesDir, stored_name), downloaded.buffer);
 
     const waRow = await WhatsAppMessage.findByPk(result.messageId);
     const nextMeta = {
@@ -226,9 +260,10 @@ async function attachInboundMedia(msg, result) {
       mime,
       stored_name,
       type: ref.type,
+      ...(ref.filename ? { filename: ref.filename } : {}),
     };
 
-    if (result.customerId) {
+    if (result.customerId && customerFiles.ALLOWED_MIME[mime]) {
       const stored = await customerFiles.addFile(result.customerId, null, {
         buffer: downloaded.buffer,
         mimetype: mime,
@@ -239,6 +274,19 @@ async function attachInboundMedia(msg, result) {
     }
 
     await WhatsAppMessage.update({ meta: nextMeta }, { where: { id: result.messageId } });
+    if (result.customerMessageId) {
+      const crmRow = await Message.findByPk(result.customerMessageId);
+      const prev = crmRow && crmRow.meta && typeof crmRow.meta === 'object' ? crmRow.meta : {};
+      await Message.update({
+        meta: {
+          ...prev,
+          ...nextMeta,
+          conversation_thread_id: result.threadId,
+          conversation_message_id: result.messageId,
+        },
+        body: fallbackBody(crmRow && crmRow.body, nextMeta),
+      }, { where: { id: result.customerMessageId } });
+    }
     whatsapp.logWhatsApp('info', 'inbound_media_saved', { thread_id: result.threadId, type: ref.type });
   } catch (err) {
     whatsapp.logWhatsApp('error', 'inbound_media_failed', { error: String(err.message), type: ref.type });
@@ -336,11 +384,21 @@ async function copyThreadMessagesToCustomer(thread, customerId, leadId) {
     where: { thread_id: thread.id },
     order: [['created_at', 'ASC'], ['id', 'ASC']],
   });
+  const existing = await Message.findAll({
+    where: { customer_id: customerId, channel: thread.channel || 'whatsapp' },
+    attributes: ['id', 'meta'],
+  });
+  const copiedIds = new Set(
+    existing
+      .map((row) => row.meta && typeof row.meta === 'object' ? Number(row.meta.conversation_message_id) : null)
+      .filter((id) => Number.isFinite(id)),
+  );
   for (const row of rows) {
+    if (copiedIds.has(Number(row.id))) continue;
     const meta = row.meta && typeof row.meta === 'object' ? { ...row.meta } : {};
     if (meta.stored_name && !meta.file_id) {
       const disk = path.join(DATA_DIR, 'files', meta.stored_name);
-      if (fs.existsSync(disk) && meta.mime && STORE_MIME[meta.mime]) {
+      if (fs.existsSync(disk) && meta.mime && customerFiles.ALLOWED_MIME[meta.mime]) {
         const buffer = fs.readFileSync(disk);
         const stored = await customerFiles.addFile(customerId, null, {
           buffer,
@@ -369,11 +427,11 @@ async function convertThread(threadId, { name = null, customerId = null } = {}) 
   if (!id) return { error: 'Chat not found', status: 404 };
   const thread = await WhatsAppThread.findByPk(id);
   if (!thread) return { error: 'Chat not found', status: 404 };
-  if (thread.status === 'converted' && thread.lead_id) {
+  if (thread.status === 'converted') {
     return { already: true, customerId: thread.customer_id, leadId: thread.lead_id };
   }
 
-  const knownId = customerId || thread.customer_id || thread.matched_customer_id || null;
+  const knownId = await existingCustomerId(customerId || thread.customer_id || thread.matched_customer_id);
   const first = await WhatsAppMessage.findOne({
     where: { thread_id: thread.id, direction: 'in' },
     order: [['id', 'ASC']],

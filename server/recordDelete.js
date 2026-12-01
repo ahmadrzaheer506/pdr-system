@@ -30,6 +30,7 @@ const {
   CustomerFile,
   User,
   AiProposal,
+  WhatsAppThread,
 } = require('./models');
 
 const PENDING_JOB_STATUSES = Object.freeze(['PENDING', 'SCHEDULED', 'IN_PROGRESS']);
@@ -158,6 +159,19 @@ async function destroyCustomer(customerId, { transaction } = {}) {
     }
     if (leadIds.length) {
       await Lead.update(CONTACT_NULL, { where: { id: { [Op.in]: leadIds } }, transaction: t });
+    }
+
+    const threads = await WhatsAppThread.findAll({
+      where: { [Op.or]: [{ customer_id: id }, { matched_customer_id: id }] },
+      transaction: t,
+    });
+    for (const thread of threads) {
+      await thread.update({
+        customer_id: null,
+        matched_customer_id: null,
+        lead_id: null,
+        status: thread.status === 'ignored' ? 'ignored' : 'pending',
+      }, { transaction: t });
     }
 
     await Customer.destroy({ where: { id }, transaction: t });

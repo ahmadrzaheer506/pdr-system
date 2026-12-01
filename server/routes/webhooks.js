@@ -123,7 +123,12 @@ router.post('/whatsapp', metaJson, requireMetaSignature, async (req, res) => {
             meta: msgMeta,
           });
           await attachInboundMedia(msg, result);
-          await logEvent('whatsapp', 'message.received', { phone, type: msg.type || 'text' });
+          await logEvent('whatsapp', 'message.received', {
+            phone,
+            type: msg.type || 'text',
+            wa_id: msg.id || null,
+            media_id: mediaRef ? mediaRef.id : null,
+          });
         }
       }
     }

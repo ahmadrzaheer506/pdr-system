@@ -6,7 +6,7 @@ import {
 import { api, fmtDateTime, fmtTimeAgo } from '../lib/api';
 import { CHANNEL_LABELS } from '../lib/timeline';
 import { PageLoading, LoadError, Modal, useToast, Toast } from '../components/ui.jsx';
-import ImageLightbox from '../components/ImageLightbox.jsx';
+import MessageMedia, { mediaUrl, mediaKind, isGenericMediaLabel } from '../components/MessageMedia.jsx';
 
 const TABS = [
   { id: 'pending', label: 'Needs review' },
@@ -71,17 +71,6 @@ function isChannelConnected(connections, channelId) {
   return !!row.connected;
 }
 
-function isImageMeta(meta) {
-  if (!meta) return false;
-  if (meta.type === 'image' || meta.type === 'sticker') return true;
-  return String(meta.mime || '').startsWith('image/');
-}
-
-function mediaSrc(meta) {
-  if (meta?.stored_name) return `/api/files/${encodeURIComponent(meta.stored_name)}`;
-  return null;
-}
-
 export default function WhatsAppInbox() {
   const { toast, show } = useToast();
   const [params, setParams] = useSearchParams();
@@ -101,7 +90,6 @@ export default function WhatsAppInbox() {
   const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState('');
   const [convertOpen, setConvertOpen] = useState(false);
-  const [viewer, setViewer] = useState(null);
   const endRef = useRef(null);
 
   const loadList = useCallback(async (tab = status) => {
@@ -437,24 +425,14 @@ export default function WhatsAppInbox() {
               <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
                 {messages.map((msg) => {
                   const out = msg.direction === 'out';
-                  const src = mediaSrc(msg.meta);
-                  const photo = src && isImageMeta(msg.meta);
+                  const hasMedia = !!(mediaUrl(null, msg.meta) && mediaKind(msg.meta, msg.body));
                   return (
                     <div key={msg.id} className={`flex ${out ? 'justify-end' : 'justify-start'}`}>
                       <div className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm shadow-sm ${
                         out ? 'bg-navy-900 text-white' : 'bg-white text-slate-800 ring-1 ring-slate-100'
                       }`}>
-                        {photo && (
-                          <button
-                            type="button"
-                            className="mb-1.5 block overflow-hidden rounded-xl"
-                            onClick={() => setViewer(src)}
-                            aria-label="Open photo"
-                          >
-                            <img src={src} alt="" className="max-h-52 w-auto max-w-full object-contain" />
-                          </button>
-                        )}
-                        {msg.body && !(photo && /^(Photo|Sticker)$/i.test(msg.body)) && (
+                        <MessageMedia meta={msg.meta} summary={msg.body} dark={out} />
+                        {msg.body && !(hasMedia && isGenericMediaLabel(msg.body)) && (
                           <p className="whitespace-pre-wrap break-words">{msg.body}</p>
                         )}
                         <p className={`mt-1 text-[10px] ${out ? 'text-white/60' : 'text-slate-400'}`}>
@@ -517,7 +495,6 @@ export default function WhatsAppInbox() {
         </div>
       </Modal>
 
-      <ImageLightbox open={!!viewer} src={viewer || ''} alt="Photo" onClose={() => setViewer(null)} />
       <Toast toast={toast} />
     </div>
   );
