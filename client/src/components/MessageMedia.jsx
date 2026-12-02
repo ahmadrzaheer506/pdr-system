@@ -140,7 +140,7 @@ function VoiceNotePlayer({ src, mime, dark }) {
 
   return (
     <div
-      className={`mt-0.5 mb-1 flex min-w-[220px] items-center gap-3 rounded-2xl px-2.5 py-2 ${
+      className={`mt-0.5 mb-1 flex w-full min-w-0 max-w-full items-center gap-3 rounded-2xl px-2.5 py-2 ${
         dark ? 'bg-white/10' : 'bg-slate-50'
       }`}
       role="group"
@@ -197,7 +197,7 @@ function DocumentCard({ href, fileName, mime, dark }) {
   return (
     <a
       href={href}
-      className={`mt-0.5 mb-1 flex min-w-[220px] max-w-full items-center gap-3 rounded-2xl px-3 py-2.5 no-underline transition ${
+      className={`mt-0.5 mb-1 flex w-full min-w-0 max-w-full items-center gap-3 rounded-2xl px-3 py-2.5 no-underline transition ${
         dark
           ? 'bg-white/10 text-white hover:bg-white/15'
           : 'bg-slate-50 text-slate-800 ring-1 ring-slate-100 hover:bg-white hover:ring-slate-200'

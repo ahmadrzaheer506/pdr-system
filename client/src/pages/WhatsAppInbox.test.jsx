@@ -123,4 +123,11 @@ describe('WhatsApp inbox', () => {
       expect(api.post).toHaveBeenCalledWith('/messages/threads/8/ignore', {});
     });
   });
+
+  it('offers a back control once a chat is open', async () => {
+    const user = userEvent.setup();
+    renderInbox();
+    await user.click(await screen.findByText('Luigi'));
+    expect(await screen.findByRole('button', { name: 'Back to chats' })).toBeInTheDocument();
+  });
 });
