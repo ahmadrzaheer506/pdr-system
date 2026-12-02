@@ -7,14 +7,14 @@ import ListFilterBar from '../components/ListFilterBar.jsx';
 import JobModal from '../components/JobModal.jsx';
 import { leadPath } from '../lib/customerRoutes.js';
 import { leadDisplayName } from '../lib/leads.js';
-import { JOB_STATUSES, JOB_PRIORITY_OPTIONS } from '../lib/jobStatus';
+import { JOB_STATUSES, JOB_STATUS_LABELS, JOB_PRIORITY_OPTIONS } from '../lib/jobStatus';
 import { ROLES } from '../lib/roles';
 
 const STATUS_FILTERS = [
   { value: 'ALL', label: 'All' },
   ...JOB_STATUSES.map((status) => ({
     value: status,
-    label: status.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase()),
+    label: JOB_STATUS_LABELS[status] || status,
   })),
 ];
 
@@ -129,7 +129,7 @@ export default function Jobs() {
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">Jobs</h1>
-        <p className="text-slate-500 text-sm mt-0.5">Every job from pending through paid - filter, search, and open the job card.</p>
+        <p className="text-slate-500 text-sm mt-0.5">Every job from unscheduled through paid - filter, search, and open the job card.</p>
       </div>
 
       <ListFilterBar

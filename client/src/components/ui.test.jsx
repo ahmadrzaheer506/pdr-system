@@ -9,7 +9,7 @@ describe('StatusBadge', () => {
     rerender(<StatusBadge status="accepted" />);
     expect(screen.getByText('Accepted')).toBeInTheDocument();
     rerender(<StatusBadge status="PENDING" />);
-    expect(screen.getByText('Pending')).toBeInTheDocument();
+    expect(screen.getByText('Unscheduled')).toBeInTheDocument();
     rerender(<StatusBadge status="IN_PROGRESS" />);
     expect(screen.getByText('In Progress')).toBeInTheDocument();
     rerender(<StatusBadge status="cancelled" />);

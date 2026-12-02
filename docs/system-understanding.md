@@ -154,13 +154,13 @@ Status key: **Done** = core requirement met · **Partial** = working but incompl
 
 | Req | Status | Implementation |
 |-----|--------|----------------|
-| 4.1 Kanban board | **Done** | All 12 current columns including Paid; card layout polish (name, address, source, quote, updated, tasks) |
+| 4.1 Kanban board | **Done** | All 13 current columns including Unscheduled and Paid; card layout polish (name, address, source, quote, updated, tasks) |
 | 4.2 Drag-and-drop + audit | **Done** | Any-column + within-column order (`board_order`); drop highlight + toasts; history on customer record |
 | 4.3 Auto-progression | **Done** | Appointments, quotes, jobs, invoices, follow-ups trigger stage changes |
 | 4.4 Filters (source, owner, date, value) | **Done** | Multi-select source + owner + created_at + latest-quote value; URL-persisted; owner auto-set on create and editable |
 | 4.5 Pipeline value + stalled deals | **Done** | Board + column totals (sent+draft, Enquiry→Follow-up, respects 4.4 filters); stall amber 7d / red 14d from updated_at except Lost and Paid |
 
-**Stages:** `ENQUIRY` → `SITE_VISIT_BOOKED` → `QUOTE_PENDING` → `QUOTED` → `FOLLOW_UP` → `WON` / `LOST` → `SCHEDULED` → `IN_PROGRESS` → `COMPLETED` → `INVOICED` → `PAID`
+**Stages:** `ENQUIRY` → `SITE_VISIT_BOOKED` → `QUOTE_PENDING` → `QUOTED` → `FOLLOW_UP` → `WON` / `LOST` → `UNSCHEDULED` → `SCHEDULED` → `IN_PROGRESS` → `COMPLETED` → `INVOICED` → `PAID`
 
 **Key paths:** `server/services/pipeline.js`, `server/pipelineFilters.js`, `server/customerOwner.js`, `client/src/lib/pipelineBoard.js`, `client/src/pages/Pipeline.jsx`
 
@@ -202,7 +202,7 @@ Status key: **Done** = core requirement met · **Partial** = working but incompl
 
 | Req | Status | Implementation |
 |-----|--------|----------------|
-| 8.1 Week + day view + unscheduled queue | **Done** | Week grid; click a weekday for a single-day board (same cards, not hourly). Unscheduled sidebar (`PENDING`) with start date, optional end, Place (`PUT` dates → `SCHEDULED`). Crew is per-day only (`job_day_assignments`); job-wide `job_assignments` no longer used. |
+| 8.1 Week + day view + unscheduled queue | **Done** | Week grid; click a weekday for a single-day board (same cards, not hourly). Unscheduled sidebar (`PENDING` jobs, same set as the Jobs table Unscheduled list) with start date, optional end, Place (`PUT` dates → job `SCHEDULED` and pipeline `SCHEDULED`). Crew is per-day only (`job_day_assignments`); job-wide `job_assignments` no longer used. |
 | 8.2 Crew assignment, holiday overlay, double-booking prevention | **Done** | Per-day crew on the job modal and the open day board. Approved-holiday and already-booked overlays on week/day cards and crew chips. Manual save **warns** for double-book (toast / banner) but is not blocked. **Approved holiday hard-blocks crew save (400)** — requirement 10.3. Pending holidays ignored. AI approve still strips conflicts. |
 | 8.3 Skill warnings, driver allocation, change notifications | **Done** | Manual save warns (does not block) if that day's crew misses `required_skills` or if `needs_driver` is on and nobody assigned is a driver. Toggle is on the job modal. Assigned staff get `notifications` rows when they are added or removed from a day **if they opted in**. Field staff also get an email on those crew changes when the crew email switch is on (13.2). |
 
@@ -530,7 +530,7 @@ See `.env.example` for the full list. Minimum to run: `JWT_SECRET`. All integrat
 
 5. **Documentation** — `docs/requirements-indexed.md` referenced by implementation prompts but not created.
 
-6. **Planned vs actual stage count** — Requirements say 11-stage pipeline; 4.1 keeps all 12 current columns including `PAID`.
+6. **Planned vs actual stage count** — Requirements say 11-stage pipeline; 4.1 keeps all 13 current columns including `UNSCHEDULED` and `PAID`.
 
 ---
 

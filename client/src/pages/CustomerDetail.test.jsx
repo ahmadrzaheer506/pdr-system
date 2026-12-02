@@ -350,7 +350,7 @@ describe('CustomerDetail type (requirement 2.1)', () => {
     expect(screen.getByRole('heading', { name: 'L-0040 - Dave Whitfield' })).toBeInTheDocument();
     expect(screen.getByText('Phone')).toBeInTheDocument();
     expect(screen.getByLabelText(/pipeline stage/i)).toBeInTheDocument();
-    expect(screen.getByText('ENQUIRY')).toBeInTheDocument();
+    expect(screen.getByText('Enquiry')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^won$/i })).not.toBeInTheDocument();
     expect(screen.queryByText('Q-2026-0001')).not.toBeInTheDocument();
     expect(screen.queryByText('sahil1122@yopmail.com working on it please')).not.toBeInTheDocument();

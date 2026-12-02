@@ -32,6 +32,7 @@ const COL_META = {
   FOLLOW_UP: { color: '#9333ea', wash: 'bg-purple-50' },
   WON: { color: '#059669', wash: 'bg-emerald-50' },
   LOST: { color: '#e11d48', wash: 'bg-rose-50' },
+  UNSCHEDULED: { color: '#6d28d9', wash: 'bg-violet-50' },
   SCHEDULED: { color: '#0891b2', wash: 'bg-cyan-50' },
   IN_PROGRESS: { color: '#2563eb', wash: 'bg-blue-50' },
   COMPLETED: { color: '#0d9488', wash: 'bg-teal-50' },

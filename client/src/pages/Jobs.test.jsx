@@ -85,6 +85,10 @@ describe('office Jobs list', () => {
     const user = userEvent.setup();
     render(<MemoryRouter><Jobs /></MemoryRouter>);
     await screen.findByRole('heading', { name: 'Jobs' });
+    await user.click(screen.getByRole('button', { name: 'Unscheduled' }));
+    await waitFor(() => {
+      expect(api.get).toHaveBeenCalledWith(expect.stringContaining('status=PENDING'));
+    });
     await user.click(screen.getByRole('button', { name: 'Scheduled' }));
     await waitFor(() => {
       expect(api.get).toHaveBeenCalledWith(expect.stringContaining('status=SCHEDULED'));

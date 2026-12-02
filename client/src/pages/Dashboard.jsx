@@ -46,8 +46,8 @@ const PIPELINE_GROUPS = [
   },
   {
     title: 'Jobs',
-    hint: 'Scheduled → Paid',
-    stages: ['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'INVOICED', 'PAID'],
+    hint: 'Unscheduled → Paid',
+    stages: ['UNSCHEDULED', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'INVOICED', 'PAID'],
   },
 ];
 
@@ -59,6 +59,7 @@ const STAGE_SHORT = {
   FOLLOW_UP: 'Follow-up',
   WON: 'Won',
   LOST: 'Lost',
+  UNSCHEDULED: 'Unscheduled',
   SCHEDULED: 'Scheduled',
   IN_PROGRESS: 'In progress',
   COMPLETED: 'Completed',

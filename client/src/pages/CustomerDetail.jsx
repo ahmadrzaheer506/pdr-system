@@ -37,7 +37,7 @@ import SelectMenu from '../components/SelectMenu.jsx';
 import ScrollableLeadList from '../components/ScrollableLeadList.jsx';
 import DatePicker from '../components/DatePicker.jsx';
 
-const STAGE_FLOW = ['ENQUIRY', 'SITE_VISIT_BOOKED', 'QUOTE_PENDING', 'QUOTED', 'FOLLOW_UP', 'WON', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'INVOICED', 'PAID', 'LOST'];
+const STAGE_FLOW = ['ENQUIRY', 'SITE_VISIT_BOOKED', 'QUOTE_PENDING', 'QUOTED', 'FOLLOW_UP', 'WON', 'UNSCHEDULED', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'INVOICED', 'PAID', 'LOST'];
 
 export default function CustomerDetail() {
   const { id } = useParams();
@@ -101,7 +101,7 @@ export default function CustomerDetail() {
         ...extra,
         ...(activeLead?.id ? { lead_id: activeLead.id } : {}),
       });
-      show(`Moved to ${stage.replace(/_/g, ' ')}`);
+      show(`Moved to ${data.labels?.[stage] || stage.replace(/_/g, ' ')}`);
       load();
       return true;
     } catch (err) {
@@ -200,7 +200,7 @@ export default function CustomerDetail() {
               <span className={`badge ${customer.customer_type === 'commercial' ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-700'}`}>
                 {customer.customer_type === 'commercial' ? 'Commercial' : 'Domestic'}
               </span>
-              <StageDropdown stage={displayStage} onChange={requestStage} />
+              <StageDropdown stage={displayStage} onChange={requestStage} labels={data.labels} />
             </div>
             {customer.customer_type === 'commercial' && customer.company_name && (
               <div className="flex items-center gap-1.5 mt-1.5 text-sm text-slate-700">
@@ -505,7 +505,8 @@ function StageHistoryCard({ rows, labels = {} }) {
   );
 }
 
-function StageDropdown({ stage, onChange }) {
+function StageDropdown({ stage, onChange, labels = {} }) {
+  const stageLabel = (code) => labels[code] || String(code || '').replace(/_/g, ' ');
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
 
@@ -536,7 +537,7 @@ function StageDropdown({ stage, onChange }) {
         aria-expanded={open}
         aria-label="Pipeline stage"
       >
-        <StageBadge stage={stage} label={stage.replace(/_/g, ' ')} />
+        <StageBadge stage={stage} label={stageLabel(stage)} />
         <ChevronDown size={13} className={`text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
@@ -550,7 +551,7 @@ function StageDropdown({ stage, onChange }) {
                 s === stage ? 'bg-slate-50 font-medium text-slate-900' : 'text-slate-600 hover:bg-slate-50'
               }`}
             >
-              <span>{s.replace(/_/g, ' ')}</span>
+              <span>{stageLabel(s)}</span>
               {s === stage ? <Check size={14} className="shrink-0 text-brand-500" /> : <span className="w-3.5 shrink-0" />}
             </button>
           ))}

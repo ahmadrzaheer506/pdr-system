@@ -6,7 +6,7 @@ jest.mock('../models', () => ({
 }));
 
 const { Customer, Lead, Activity, StageHistory } = require('../models');
-const { STAGES, STAGE_LABELS, setStage, sumPipelineBoardTotals } = require('../services/pipeline');
+const { STAGES, STAGE_LABELS, setStage, sumPipelineBoardTotals, canPromoteToScheduled } = require('../services/pipeline');
 
 describe('pipeline stages (requirement 4.1)', () => {
   test('keeps all current columns including Paid as the last stage', () => {
@@ -18,15 +18,20 @@ describe('pipeline stages (requirement 4.1)', () => {
       'FOLLOW_UP',
       'WON',
       'LOST',
+      'UNSCHEDULED',
       'SCHEDULED',
       'IN_PROGRESS',
       'COMPLETED',
       'INVOICED',
       'PAID',
     ]);
-    expect(STAGES).toHaveLength(12);
+    expect(STAGES).toHaveLength(13);
+    expect(STAGE_LABELS.UNSCHEDULED).toBe('Unscheduled');
     expect(STAGE_LABELS.PAID).toBe('Paid');
     expect(STAGE_LABELS.INVOICED).toBe('Invoiced');
+    expect(canPromoteToScheduled('WON')).toBe(true);
+    expect(canPromoteToScheduled('UNSCHEDULED')).toBe(true);
+    expect(canPromoteToScheduled('SCHEDULED')).toBe(false);
   });
 });
 
@@ -109,8 +114,8 @@ describe('setStage (requirement 4.2)', () => {
     expect(second.stage).toBe('ENQUIRY');
     expect(second.save).not.toHaveBeenCalled();
 
-    await setStage(9, 'WON', 1, null, { leadId: 41 });
-    expect(second.stage).toBe('WON');
+    await setStage(9, 'UNSCHEDULED', 1, null, { leadId: 41 });
+    expect(second.stage).toBe('UNSCHEDULED');
     expect(second.status).toBe('CONVERTED');
     expect(second.save).toHaveBeenCalled();
     expect(first.stage).toBe('LOST');

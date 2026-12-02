@@ -9,7 +9,12 @@ jest.mock('../db', () => ({
   plain: (row) => (row && typeof row.toJSON === 'function' ? row.toJSON() : row),
   getSetting: jest.fn(async () => null),
 }));
-jest.mock('../services/pipeline', () => ({ setStage: jest.fn(), logActivity: jest.fn(), resolveLeadForCustomer: jest.fn(async () => null) }));
+jest.mock('../services/pipeline', () => ({
+  setStage: jest.fn(),
+  logActivity: jest.fn(),
+  resolveLeadForCustomer: jest.fn(async () => null),
+  canPromoteToScheduled: (stage) => stage === 'WON' || stage === 'UNSCHEDULED',
+}));
 jest.mock('../services/schedulerEngine', () => ({ buildContext: jest.fn(), validateProposal: jest.fn(), proposalConflicts: jest.fn(() => []) }));
 jest.mock('../integrations/ai', () => ({
   transcribe: jest.fn(async () => ({ available: false, hint: 'no key' })),
@@ -192,7 +197,7 @@ describe('POST /api/jobs/:id/unschedule', () => {
     expect(JobDayAssignment.destroy).toHaveBeenCalledWith({ where: { job_id: 4 }, transaction: undefined });
     expect(row.update).toHaveBeenCalledWith({ status: 'PENDING', start_date: null, end_date: null });
     const { setStage, logActivity } = require('../services/pipeline');
-    expect(setStage).toHaveBeenCalledWith(9, 'WON', 1, expect.stringMatching(/unscheduled/i), { leadId: 2 });
+    expect(setStage).toHaveBeenCalledWith(9, 'UNSCHEDULED', 1, expect.stringMatching(/unscheduled/i), { leadId: 2 });
     expect(logActivity).toHaveBeenCalledWith(9, 1, 'job_unscheduled', expect.any(String), 'job', 4);
   });
 
@@ -457,6 +462,30 @@ describe('PUT /api/jobs/:id dates (requirement 8.1)', () => {
     const res = await request(app).put('/api/jobs/4').send({ end_date: '' });
     expect(res.status).toBe(200);
     expect(row.update).toHaveBeenCalledWith({ end_date: null });
+  });
+
+  test('placing a start date on a pending job moves Unscheduled to Scheduled', async () => {
+    const row = {
+      id: 4,
+      title: 'Re-roof',
+      customer_id: 9,
+      lead_id: 2,
+      start_date: null,
+      end_date: null,
+      status: 'PENDING',
+      update: jest.fn(async function patch(fields) { Object.assign(this, fields); }),
+      reload: jest.fn(),
+    };
+    Job.findByPk.mockResolvedValue(row);
+    const { Customer } = require('../models');
+    Customer.findByPk.mockResolvedValue({ stage: 'UNSCHEDULED' });
+    const { resolveLeadForCustomer, setStage } = require('../services/pipeline');
+    resolveLeadForCustomer.mockResolvedValue({ id: 2, stage: 'UNSCHEDULED' });
+
+    const res = await request(app).put('/api/jobs/4').send({ start_date: '2026-09-26' });
+    expect(res.status).toBe(200);
+    expect(row.status).toBe('SCHEDULED');
+    expect(setStage).toHaveBeenCalledWith(9, 'SCHEDULED', 1, 'Job dated and scheduled', { leadId: 2 });
   });
 });
 

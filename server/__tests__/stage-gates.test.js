@@ -51,6 +51,19 @@ describe('evaluateSnapshot (manual pipeline stage)', () => {
     expect(evaluateSnapshot({ toStage: 'WON', quotes: [quote()] }).ok).toBe(true);
   });
 
+  test('unscheduled needs a job but not dates or crew', () => {
+    expect(evaluateSnapshot({ toStage: 'UNSCHEDULED', quotes: [] }).code).toBe('new_quote');
+    expect(evaluateSnapshot({ toStage: 'UNSCHEDULED', quotes: [quote()], jobs: [] }).code).toBe('create_job');
+    expect(evaluateSnapshot({
+      toStage: 'UNSCHEDULED', quotes: [quote()], jobs: [job()],
+    }).ok).toBe(true);
+    expect(evaluateSnapshot({
+      toStage: 'UNSCHEDULED',
+      quotes: [quote()],
+      jobs: [job({ status: 'SCHEDULED', start_date: '2026-04-01', crew: 'Jamie' })],
+    }).code).toBe('unschedule_job');
+  });
+
   test('scheduled needs quote, then job, then date and crew', () => {
     expect(evaluateSnapshot({ toStage: 'SCHEDULED', quotes: [] }).code).toBe('new_quote');
     expect(evaluateSnapshot({ toStage: 'SCHEDULED', quotes: [quote()], jobs: [] }).code).toBe('create_job');

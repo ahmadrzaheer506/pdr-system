@@ -16,6 +16,7 @@ export async function runStageGateAction(api, gate, { confirmStage } = {}) {
     case 'new_quote':
       return { open: 'quote' };
     case 'schedule_job':
+    case 'unschedule_job':
       return { open: 'job', jobId: gate.jobId };
     case 'complete_visit':
       if (!gate.appointmentId) throw new Error('Site visit not found');

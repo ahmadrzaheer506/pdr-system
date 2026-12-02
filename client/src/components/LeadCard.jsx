@@ -108,7 +108,7 @@ export default function LeadCard({
               <span className="text-[15px] font-semibold tracking-tight text-slate-900">{leadDisplayName(lead)}</span>
             )}
             <StatusBadge
-              status={lead.stage === 'WON' || lead.stage === 'LOST' ? lead.stage : lead.status}
+              status={['WON', 'LOST', 'UNSCHEDULED'].includes(lead.stage) ? lead.stage : lead.status}
               className="capitalize"
             />
           </div>

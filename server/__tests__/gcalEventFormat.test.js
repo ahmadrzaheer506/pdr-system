@@ -46,5 +46,6 @@ describe('gcalEventFormat', () => {
     expect(formatTimeRangeFromHhmm('08:00', '16:30')).toBe('8:00 AM – 4:30 PM');
     expect(appointmentTypeLabel('measure')).toBe('Measure');
     expect(prettyStatus('IN_PROGRESS')).toBe('In progress');
+    expect(prettyStatus('PENDING')).toBe('Unscheduled');
   });
 });

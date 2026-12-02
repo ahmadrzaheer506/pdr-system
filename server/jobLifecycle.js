@@ -23,7 +23,9 @@ function invoiceForJob(jobId) {
 }
 
 /**
- * PENDING jobs that already have an invoice must not sit on Unscheduled.
+ * Scheduler queue: every undated (PENDING) job, minus any that already have
+ * an invoice. Matches the Jobs table Unscheduled list. Pipeline stage can
+ * still be Won or Unscheduled; placing dates promotes either to Scheduled.
  */
 async function unscheduledWhere() {
   const billed = await Invoice.findAll({

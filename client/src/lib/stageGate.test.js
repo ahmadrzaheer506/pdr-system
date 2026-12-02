@@ -17,6 +17,7 @@ describe('runStageGateAction', () => {
     expect(await runStageGateAction(api, { code: 'book_visit' })).toEqual({ open: 'visit' });
     expect(await runStageGateAction(api, { code: 'new_quote' })).toEqual({ open: 'quote' });
     expect(await runStageGateAction(api, { code: 'schedule_job', jobId: 9 })).toEqual({ open: 'job', jobId: 9 });
+    expect(await runStageGateAction(api, { code: 'unschedule_job', jobId: 9 })).toEqual({ open: 'job', jobId: 9 });
     await runStageGateAction(api, { code: 'complete_visit', appointmentId: 11 });
     expect(api.post).toHaveBeenCalledWith('/appointments/11/complete');
     await runStageGateAction(api, { code: 'create_job', quoteId: 2 });

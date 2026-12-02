@@ -80,7 +80,7 @@ function jobGate(quotes, jobs) {
   return block(
     'create_job',
     'Job needed',
-    'A quote is on this lead, but no job has been created. Create the job (same as accepting the quote) before scheduling.',
+    'A quote is on this lead, but no job has been created. Create the job (same as accepting the quote) before moving it on.',
     'Create job',
     { quoteId: quote.id },
   );
@@ -136,6 +136,22 @@ function evaluateSnapshot({ toStage, appointments, quotes, jobs, invoices }) {
 
   if (to === 'QUOTED' || to === 'FOLLOW_UP' || to === 'WON') {
     return quoteGate(quotes) || { ok: true };
+  }
+
+  if (to === 'UNSCHEDULED') {
+    const missingJob = jobGate(quotes, jobs);
+    if (missingJob) return missingJob;
+    const job = pickJob(jobs);
+    if (job && (job.status === 'SCHEDULED' || job.status === 'IN_PROGRESS' || jobIsOnTheBoard(job))) {
+      return block(
+        'unschedule_job',
+        'Take the job off the calendar',
+        'This job still has dates or crew. Unschedule it on the job card so it can sit in Unscheduled.',
+        'Open job',
+        { jobId: job.id },
+      );
+    }
+    return { ok: true };
   }
 
   if (to === 'SCHEDULED') {

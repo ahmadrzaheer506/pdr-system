@@ -82,7 +82,7 @@ function nextBoard(stage) {
   return order;
 }
 
-const CONVERTED_STAGES = new Set(['WON', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'INVOICED', 'PAID']);
+const CONVERTED_STAGES = new Set(['WON', 'UNSCHEDULED', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'INVOICED', 'PAID']);
 
 function leadStatusForStage(stage) {
   if (stage === 'ENQUIRY') return 'NEW';
@@ -1017,7 +1017,7 @@ async function main() {
   {
     const customer = await addCustomer({
       name: 'Helen Ackroyd', phone: '+447966778899', email: 'helen.ackroyd@example.co.uk',
-      address: '2 Priory Court, Reading', postcode: 'RG1 2AH', stage: 'WON',
+      address: '2 Priory Court, Reading', postcode: 'RG1 2AH', stage: 'UNSCHEDULED',
       source: 'whatsapp', createdAt: at(-12, 9, 0), updatedAt: at(-1, 11, 0),
       message: 'Porch roof is rotting through - can you rebuild it?',
     });
@@ -1043,6 +1043,7 @@ async function main() {
     });
     await addStageHistory(id, 'QUOTE_PENDING', 'QUOTED', lisa, at(-8, 9, 0));
     await addStageHistory(id, 'QUOTED', 'WON', paul, at(-1, 11, 0));
+    await addStageHistory(id, 'WON', 'UNSCHEDULED', paul, at(-1, 11, 5));
     const porchValue = jobValueFromQuote(q, [porchExtra]);
     const porchJob = await addJob({
       customerId: id, quoteId: q.id, title: 'Porch roof rebuild', address: '2 Priory Court, Reading',

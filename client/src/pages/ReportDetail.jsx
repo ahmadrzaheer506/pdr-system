@@ -36,6 +36,7 @@ const STAGE_LABELS = {
   FOLLOW_UP: 'Follow-Up',
   WON: 'Won',
   LOST: 'Lost',
+  UNSCHEDULED: 'Unscheduled',
   SCHEDULED: 'Scheduled',
   IN_PROGRESS: 'In Progress',
   COMPLETED: 'Completed',

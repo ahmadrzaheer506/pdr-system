@@ -10,6 +10,7 @@ export function StageBadge({ stage, label }) {
     FOLLOW_UP: 'bg-purple-100 text-purple-700',
     WON: 'bg-emerald-100 text-emerald-700',
     LOST: 'bg-rose-100 text-rose-700',
+    UNSCHEDULED: 'bg-violet-100 text-violet-800',
     SCHEDULED: 'bg-cyan-100 text-cyan-700',
     IN_PROGRESS: 'bg-blue-100 text-blue-700',
     COMPLETED: 'bg-teal-100 text-teal-700',
@@ -47,7 +48,8 @@ export function StatusBadge({ status, className = '' }) {
     booked: 'bg-indigo-50 text-indigo-700',
     cancelled: 'bg-slate-100 text-slate-500',
     active: 'bg-emerald-50 text-emerald-700',
-    PENDING: 'bg-slate-100 text-slate-600',
+    PENDING: 'bg-violet-50 text-violet-800',
+    UNSCHEDULED: 'bg-violet-50 text-violet-800',
     SCHEDULED: 'bg-cyan-50 text-cyan-700',
     IN_PROGRESS: 'bg-blue-50 text-blue-700',
     COMPLETED: 'bg-teal-50 text-teal-700',
@@ -60,9 +62,11 @@ export function StatusBadge({ status, className = '' }) {
   };
   const label = status === 'superseded'
     ? 'Archived'
-    : String(status || '')
-      .replace(/_/g, ' ')
-      .replace(/\S+/g, (word) => `${word.charAt(0).toUpperCase()}${word.slice(1).toLowerCase()}`);
+    : status === 'PENDING'
+      ? 'Unscheduled'
+      : String(status || '')
+        .replace(/_/g, ' ')
+        .replace(/\S+/g, (word) => `${word.charAt(0).toUpperCase()}${word.slice(1).toLowerCase()}`);
   return (
     <span className={`badge ${colors[status] || 'bg-slate-100 text-slate-600'} ${className}`.trim()}>
       {label}

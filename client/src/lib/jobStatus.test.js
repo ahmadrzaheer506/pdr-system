@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { JOB_STATUSES, canAdvanceJobStatus, canUnscheduleJob, JOB_PRIORITIES } from './jobStatus';
+import { JOB_STATUSES, JOB_STATUS_LABELS, canAdvanceJobStatus, canUnscheduleJob, JOB_PRIORITIES } from './jobStatus';
 
 describe('canAdvanceJobStatus (requirement 7.2)', () => {
   it('allows skip ahead and rejects going back', () => {
     expect(canAdvanceJobStatus('PENDING', 'PAID')).toBe(true);
     expect(canAdvanceJobStatus('COMPLETED', 'IN_PROGRESS')).toBe(false);
     expect(JOB_STATUSES[0]).toBe('PENDING');
+    expect(JOB_STATUS_LABELS.PENDING).toBe('Unscheduled');
   });
 });
 

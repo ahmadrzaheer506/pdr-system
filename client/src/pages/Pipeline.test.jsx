@@ -21,14 +21,14 @@ vi.mock('../components/JobModal.jsx', () => ({
   default: ({ jobId }) => (jobId ? <div>Job modal {jobId}</div> : null),
 }));
 
-const STAGES_12 = [
+const STAGES_13 = [
   'ENQUIRY', 'SITE_VISIT_BOOKED', 'QUOTE_PENDING', 'QUOTED', 'FOLLOW_UP',
-  'WON', 'LOST', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'INVOICED', 'PAID',
+  'WON', 'LOST', 'UNSCHEDULED', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'INVOICED', 'PAID',
 ];
-const LABELS_12 = {
+const LABELS_13 = {
   ENQUIRY: 'Enquiry', SITE_VISIT_BOOKED: 'Site Visit Booked', QUOTE_PENDING: 'Quote Pending',
   QUOTED: 'Quoted', FOLLOW_UP: 'Follow-Up', WON: 'Won', LOST: 'Lost',
-  SCHEDULED: 'Scheduled', IN_PROGRESS: 'In Progress', COMPLETED: 'Completed',
+  UNSCHEDULED: 'Unscheduled', SCHEDULED: 'Scheduled', IN_PROGRESS: 'In Progress', COMPLETED: 'Completed',
   INVOICED: 'Invoiced', PAID: 'Paid',
 };
 
@@ -37,9 +37,9 @@ function daysAgoIso(n) {
 }
 
 const FULL_BOARD = {
-  stages: STAGES_12,
-  labels: LABELS_12,
-  board: Object.fromEntries(STAGES_12.map((s) => [s, []])),
+  stages: STAGES_13,
+  labels: LABELS_13,
+  board: Object.fromEntries(STAGES_13.map((s) => [s, []])),
 };
 FULL_BOARD.board.ENQUIRY = [{
   id: 9, name: 'Dave Whitfield', address: '14 Elm Grove, Reading', source: 'whatsapp',
@@ -82,11 +82,11 @@ FULL_BOARD.totals = {
   board: 3776,
   byStage: {
     ENQUIRY: 2900, SITE_VISIT_BOOKED: 0, QUOTE_PENDING: 0, QUOTED: 0, FOLLOW_UP: 876,
-    WON: null, LOST: null, SCHEDULED: null, IN_PROGRESS: null, COMPLETED: null, INVOICED: null, PAID: null,
+    WON: null, LOST: null, UNSCHEDULED: null, SCHEDULED: null, IN_PROGRESS: null, COMPLETED: null, INVOICED: null, PAID: null,
   },
 };
 
-for (const stage of STAGES_12) {
+for (const stage of STAGES_13) {
   FULL_BOARD.board[stage] = (FULL_BOARD.board[stage] || []).map((c) => ({
     ...c,
     customer_id: c.customer_id ?? c.id,
@@ -109,6 +109,7 @@ describe('Pipeline board (requirement 4.1)', () => {
     expect(screen.getByRole('heading', { name: 'Follow-Up' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Won' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Lost' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Unscheduled' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Scheduled' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'In Progress' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Completed' })).toBeInTheDocument();

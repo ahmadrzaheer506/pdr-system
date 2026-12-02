@@ -93,8 +93,9 @@ describe('GET /api/customers/pipeline/board (requirement 4.1)', () => {
     const res = await request(app).get('/api/customers/pipeline/board');
     expect(res.status).toBe(200);
     expect(res.body.stages).toEqual(STAGES);
-    expect(res.body.stages).toHaveLength(12);
-    expect(res.body.stages[11]).toBe('PAID');
+    expect(res.body.stages).toHaveLength(13);
+    expect(res.body.stages[12]).toBe('PAID');
+    expect(res.body.labels.UNSCHEDULED).toBe('Unscheduled');
     expect(res.body.labels.PAID).toBe('Paid');
     expect(res.body.board.ENQUIRY.map((c) => c.name)).toEqual(['Dave Whitfield']);
     expect(res.body.board.PAID.map((c) => c.name)).toEqual(['Helen Ackroyd']);

@@ -10,6 +10,16 @@ export const JOB_STATUSES = Object.freeze([
   'PAID',
 ]);
 
+/** PENDING is the job-status code; office see it as Unscheduled. */
+export const JOB_STATUS_LABELS = Object.freeze({
+  PENDING: 'Unscheduled',
+  SCHEDULED: 'Scheduled',
+  IN_PROGRESS: 'In Progress',
+  COMPLETED: 'Completed',
+  INVOICED: 'Invoiced',
+  PAID: 'Paid',
+});
+
 export const JOB_PRIORITIES = Object.freeze(['low', 'normal', 'high', 'urgent']);
 
 export const JOB_PRIORITY_OPTIONS = Object.freeze([

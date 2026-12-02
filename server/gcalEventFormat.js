@@ -84,7 +84,7 @@ function prettyStatus(value) {
     approved: 'Approved',
     declined: 'Declined',
     open: 'Open',
-    PENDING: 'Pending',
+    PENDING: 'Unscheduled',
     SCHEDULED: 'Scheduled',
     IN_PROGRESS: 'In progress',
     COMPLETED: 'Completed',

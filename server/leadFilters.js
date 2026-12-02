@@ -75,7 +75,7 @@ function leadTextSearchOr(value, sequelize) {
 }
 
 /**
- * Converted / Closed inbox cards count WON / LOST pipeline leads, not later job stages.
+ * Converted / Closed inbox cards count WON / LOST pipeline leads, not Unscheduled or later job stages.
  * @param {Array<{ status?: string, stage?: string, c?: number }>} rows
  */
 function inboxTabCounts(rows) {

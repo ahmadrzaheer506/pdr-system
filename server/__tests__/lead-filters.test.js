@@ -50,7 +50,8 @@ describe('buildLeadListWhere', () => {
       { status: 'ACTIONED', stage: 'QUOTED', c: 3 },
       { status: 'CONVERTED', stage: 'WON', c: 4 },
       { status: 'CONVERTED', stage: 'SCHEDULED', c: 5 },
+      { status: 'CONVERTED', stage: 'UNSCHEDULED', c: 2 },
       { status: 'CLOSED', stage: 'LOST', c: 6 },
-    ])).toEqual({ NEW: 2, ACTIONED: 3, CONVERTED: 4, CLOSED: 6, ALL: 20 });
+    ])).toEqual({ NEW: 2, ACTIONED: 3, CONVERTED: 4, CLOSED: 6, ALL: 22 });
   });
 });

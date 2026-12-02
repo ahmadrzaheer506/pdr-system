@@ -10,6 +10,16 @@ const JOB_STATUSES = Object.freeze([
   'PAID',
 ]);
 
+/** PENDING is the job-status code; office see it as Unscheduled. */
+const JOB_STATUS_LABELS = Object.freeze({
+  PENDING: 'Unscheduled',
+  SCHEDULED: 'Scheduled',
+  IN_PROGRESS: 'In Progress',
+  COMPLETED: 'Completed',
+  INVOICED: 'Invoiced',
+  PAID: 'Paid',
+});
+
 const JOB_PRIORITIES = Object.freeze(['low', 'normal', 'high', 'urgent']);
 
 /**
@@ -43,4 +53,4 @@ function canUnscheduleJob(status) {
   return status === 'SCHEDULED' || status === 'IN_PROGRESS';
 }
 
-module.exports = { JOB_STATUSES, JOB_PRIORITIES, parseJobPriority, canAdvanceJobStatus, canUnscheduleJob };
+module.exports = { JOB_STATUSES, JOB_STATUS_LABELS, JOB_PRIORITIES, parseJobPriority, canAdvanceJobStatus, canUnscheduleJob };

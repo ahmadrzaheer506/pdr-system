@@ -33,7 +33,7 @@ function placeDays(form) {
 }
 
 /**
- * PENDING jobs waiting for a date (requirement 8.1). Place sets dates and SCHEDULED.
+ * Unscheduled-stage PENDING jobs waiting for a date (requirement 8.1). Place sets dates and SCHEDULED.
  * After a start date is picked, office can assign crew the same way as JobModal.
  */
 export default function UnscheduledQueue({
@@ -172,7 +172,7 @@ export default function UnscheduledQueue({
   return (
     <div className="card flex h-full min-h-[28rem] max-h-[min(52rem,calc(100vh-5.5rem))] flex-col p-4 lg:sticky lg:top-4 lg:min-h-[42rem]">
       <h3 className="mb-1 flex shrink-0 items-center gap-1.5 font-semibold text-slate-800"><ListTodo size={16} /> Unscheduled</h3>
-      <p className="mb-3 shrink-0 text-xs text-slate-400">PENDING jobs. Place them with a start date (end date optional).</p>
+      <p className="mb-3 shrink-0 text-xs text-slate-400">Jobs waiting for dates and crew. Place them with a start date (end date optional).</p>
       {jobs.length === 0 ? (
         <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-slate-400">No data found</div>
       ) : (

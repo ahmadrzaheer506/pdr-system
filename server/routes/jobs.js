@@ -4,7 +4,7 @@ const { Job, Customer, Lead, Quote, User, JobMessage, AiProposal, Invoice } = re
 const { sequelize, todayStr, plain } = require('../db');
 const { requireAuth, requireOffice, asyncHandler } = require('../auth');
 const { parseCreatedRange } = require('../customerSearch');
-const { setStage, logActivity, resolveLeadForCustomer } = require('../services/pipeline');
+const { setStage, logActivity, resolveLeadForCustomer, canPromoteToScheduled } = require('../services/pipeline');
 const { JOB_STATUSES, canAdvanceJobStatus, canUnscheduleJob, parseJobPriority } = require('../jobStatus');
 const skillsLib = require('../skills');
 const jobKit = require('../jobKit');
@@ -293,7 +293,7 @@ router.put('/:id', asyncHandler(async (req, res) => {
     await jb.update({ status: 'SCHEDULED' });
     const cust = await Customer.findByPk(jb.customer_id, { attributes: ['stage'] });
     const lead = await resolveLeadForCustomer(jb.customer_id, jb.lead_id);
-    if ((lead?.stage || cust?.stage) === 'WON') {
+    if (canPromoteToScheduled(lead?.stage || cust?.stage)) {
       await setStage(jb.customer_id, 'SCHEDULED', req.user.id, 'Job dated and scheduled', { leadId: lead?.id || jb.lead_id });
     }
   }
@@ -359,7 +359,7 @@ router.post('/:id/unschedule', asyncHandler(async (req, res) => {
   const lead = await resolveLeadForCustomer(jb.customer_id, jb.lead_id);
   const stage = lead?.stage || cust?.stage;
   if (stage === 'SCHEDULED' || stage === 'IN_PROGRESS') {
-    await setStage(jb.customer_id, 'WON', req.user.id, `Job "${jb.title}" unscheduled`, {
+    await setStage(jb.customer_id, 'UNSCHEDULED', req.user.id, `Job "${jb.title}" unscheduled`, {
       leadId: lead?.id || jb.lead_id,
     });
   }
@@ -634,7 +634,7 @@ router.post('/ai/approve', asyncHandler(async (req, res) => {
       });
       const cust = await Customer.findByPk(job.customer_id, { attributes: ['stage'], transaction: t });
       const lead = await resolveLeadForCustomer(job.customer_id, job.lead_id);
-      if ((lead?.stage || cust?.stage) === 'WON') {
+      if (canPromoteToScheduled(lead?.stage || cust?.stage)) {
         await setStage(job.customer_id, 'SCHEDULED', req.user.id, 'Scheduled via AI assistant', { leadId: lead?.id || job.lead_id });
       }
       await logActivity(job.customer_id, req.user.id, 'job_scheduled', `"${job.title}" scheduled via AI assistant for ${context.forDate}`, 'job', a.job_id);

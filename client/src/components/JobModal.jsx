@@ -60,7 +60,7 @@ function Alert({ tone = 'error', children, role }) {
 }
 
 const STATUS_COPY = {
-  PENDING: 'Waiting to be placed on the calendar',
+  PENDING: 'Won work waiting for dates and crew',
   SCHEDULED: 'Booked - crew can be assigned',
   IN_PROGRESS: 'Work is underway on site',
   COMPLETED: 'Job finished, ready to bill',
@@ -73,6 +73,7 @@ function statusButtonName(status) {
 }
 
 function statusTitle(status) {
+  if (status === 'PENDING') return 'Unscheduled';
   return statusButtonName(status)
     .toLowerCase()
     .replace(/\b\w/g, (letter) => letter.toUpperCase());

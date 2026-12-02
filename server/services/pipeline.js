@@ -7,8 +7,8 @@ const { Op } = require('sequelize');
 const { Customer, Lead, Activity, StageHistory } = require('../models');
 
 /**
- * Kanban columns (requirement 4.1). Spec text says 11 stages; the board keeps
- * every current column, including Paid as the twelfth.
+ * Kanban columns (requirement 4.1). Won jobs sit in Unscheduled until they
+ * have dates and crew; Paid remains the last column.
  */
 const STAGES = [
   'ENQUIRY',
@@ -18,6 +18,7 @@ const STAGES = [
   'FOLLOW_UP',
   'WON',
   'LOST',
+  'UNSCHEDULED',
   'SCHEDULED',
   'IN_PROGRESS',
   'COMPLETED',
@@ -33,12 +34,26 @@ const STAGE_LABELS = {
   FOLLOW_UP: 'Follow-Up',
   WON: 'Won',
   LOST: 'Lost',
+  UNSCHEDULED: 'Unscheduled',
   SCHEDULED: 'Scheduled',
   IN_PROGRESS: 'In Progress',
   COMPLETED: 'Completed',
   INVOICED: 'Invoiced',
   PAID: 'Paid',
 };
+
+/** Lead inbox / seed: won work and every later job stage. */
+const CONVERTED_PIPELINE_STAGES = Object.freeze([
+  'WON', 'UNSCHEDULED', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'INVOICED', 'PAID',
+]);
+
+/**
+ * Won or Unscheduled: placing dates on the job should move the lead to Scheduled.
+ * @param {string|null|undefined} stage
+ */
+function canPromoteToScheduled(stage) {
+  return stage === 'WON' || stage === 'UNSCHEDULED';
+}
 
 const ACTIVE_PIPELINE_STAGES = ['ENQUIRY', 'SITE_VISIT_BOOKED', 'QUOTE_PENDING', 'QUOTED', 'FOLLOW_UP'];
 
@@ -145,8 +160,8 @@ async function setStage(customerId, toStage, userId = null, note = null, opts = 
   if (fromStage !== toStage) {
     if (lead) {
       lead.stage = toStage;
-      if (toStage === 'WON') lead.status = 'CONVERTED';
       if (toStage === 'LOST') lead.status = 'CLOSED';
+      else if (CONVERTED_PIPELINE_STAGES.includes(toStage)) lead.status = 'CONVERTED';
       await lead.save();
     }
     customer.stage = toStage;
@@ -174,6 +189,8 @@ module.exports = {
   STAGES,
   STAGE_LABELS,
   ACTIVE_PIPELINE_STAGES,
+  CONVERTED_PIPELINE_STAGES,
+  canPromoteToScheduled,
   sumPipelineBoardTotals,
   setStage,
   logActivity,
