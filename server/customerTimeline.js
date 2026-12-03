@@ -3,6 +3,7 @@
  * Merges messages (as message / call / note) with quote, job, and invoice
  * activity rows into one chronological feed.
  */
+const { foldWhatsAppEditPlaceholders } = require('./whatsappInbound');
 
 /** Timeline types named in requirement 2.3. */
 const TIMELINE_TYPES = Object.freeze(['message', 'call', 'note', 'quote', 'job', 'invoice']);
@@ -49,7 +50,8 @@ function activityType(row) {
  * @param {Array<Record<string, unknown>>} messages
  */
 function conversationMessages(messages) {
-  return (messages || []).filter((m) => m.channel !== 'note');
+  const withoutNotes = (messages || []).filter((m) => m.channel !== 'note');
+  return foldWhatsAppEditPlaceholders(withoutNotes);
 }
 
 function buildCustomerTimeline(messages, activities) {

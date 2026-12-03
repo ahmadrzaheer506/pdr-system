@@ -7,6 +7,8 @@ import { api, fmtDateTime, fmtTimeAgo } from '../lib/api';
 import { CHANNEL_LABELS } from '../lib/timeline';
 import { PageLoading, LoadError, Modal, useToast, Toast } from '../components/ui.jsx';
 import MessageMedia, { shouldHideMediaCaption } from '../components/MessageMedia.jsx';
+import MessageReactionBadge from '../components/MessageReactionBadge.jsx';
+import { foldEditPlaceholders, isEditedMessage, reactionEmojis, friendlyWhatsAppBody } from '../lib/whatsappMessage.js';
 
 const TABS = [
   { id: 'pending', label: 'Needs review' },
@@ -349,7 +351,7 @@ export default function WhatsAppInbox() {
                       <span className="shrink-0 text-[11px] text-slate-400">{item.last_message_at ? fmtTimeAgo(item.last_message_at) : ''}</span>
                     </span>
                     <span className="mt-0.5 block truncate text-xs text-slate-500">
-                      {item.last_preview || item.phone}
+                      {friendlyWhatsAppBody(item.last_preview) || item.phone}
                     </span>
                     {item.unread_count > 0 && (
                       <span className="mt-1 inline-flex rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
@@ -444,20 +446,25 @@ export default function WhatsAppInbox() {
               </header>
 
               <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 py-4 sm:px-4">
-                {messages.map((msg) => {
+                {foldEditPlaceholders(messages).map((msg) => {
                   const out = msg.direction === 'out';
+                  const edited = isEditedMessage(msg.meta);
+                  const reacted = reactionEmojis(msg.meta).length > 0;
+                  const body = friendlyWhatsAppBody(msg.body, msg.meta);
                   return (
-                    <div key={msg.id} className={`flex ${out ? 'justify-end' : 'justify-start'}`}>
-                      <div className={`max-w-[min(100%,20rem)] rounded-2xl px-3 py-2.5 text-sm shadow-sm sm:max-w-[85%] sm:px-3.5 ${
+                    <div key={msg.id} className={`flex ${out ? 'justify-end' : 'justify-start'} ${reacted ? 'mb-2' : ''}`}>
+                      <div className={`relative max-w-[min(100%,20rem)] rounded-2xl px-3 py-2.5 text-sm shadow-sm sm:max-w-[85%] sm:px-3.5 ${
                         out ? 'bg-navy-900 text-white' : 'bg-white text-slate-800 ring-1 ring-slate-100'
                       }`}>
-                        <MessageMedia meta={msg.meta} summary={msg.body} dark={out} />
-                        {msg.body && !shouldHideMediaCaption(msg.body, msg.meta) && (
-                          <p className="whitespace-pre-wrap break-words">{msg.body}</p>
+                        <MessageMedia meta={msg.meta} summary={body} dark={out} />
+                        {body && !shouldHideMediaCaption(body, msg.meta) && (
+                          <p className="whitespace-pre-wrap break-words">{body}</p>
                         )}
                         <p className={`mt-1 text-[10px] ${out ? 'text-white/60' : 'text-slate-400'}`}>
                           {fmtDateTime(msg.created_at)}
+                          {edited ? <span className="italic"> · Edited</span> : null}
                         </p>
+                        <MessageReactionBadge meta={msg.meta} align={out ? 'out' : 'in'} />
                       </div>
                     </div>
                   );

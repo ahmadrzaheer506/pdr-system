@@ -113,7 +113,7 @@ function friendlyGraphError(httpStatus, err) {
     return 'WhatsApp blocked this send because the customer has not messaged your business number in the last 24 hours. A website form enquiry is not a WhatsApp chat, so a free-text reply from the app cannot be delivered until they message you on WhatsApp, or you send an approved template (quotes use quote_sent). Email replies use Mailgun from the Email tab, not WhatsApp.';
   }
   if (code === 132001 || code === 132000) {
-    return 'That WhatsApp template is not approved or the name does not match .env (WHATSAPP_TEMPLATE_QUOTE). Approve quote_sent in WhatsApp Manager, or use a template name this app already has.';
+    return 'That WhatsApp template is not approved or the name does not match .env (WHATSAPP_TEMPLATE_QUOTE or WHATSAPP_TEMPLATE_INVOICE). Approve it in WhatsApp Manager, or use a template name this app already has.';
   }
   return `WhatsApp API ${httpStatus}: ${JSON.stringify(err)}`;
 }

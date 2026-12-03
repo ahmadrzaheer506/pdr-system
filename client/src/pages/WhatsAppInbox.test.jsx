@@ -124,6 +124,113 @@ describe('WhatsApp inbox', () => {
     });
   });
 
+  it('shows Edited on the original bubble instead of a separate [edit message]', async () => {
+    const user = userEvent.setup();
+    api.get.mockImplementation(async (path) => {
+      if (path.startsWith('/messages/threads?')) {
+        return { threads: [THREAD], counts: { pending: 1, converted: 0, ignored: 0 } };
+      }
+      if (path === '/messages/threads/8') {
+        return {
+          thread: THREAD,
+          messages: [
+            {
+              id: 1,
+              direction: 'in',
+              body: 'Hi Thankyou very much. I just need to discuss with other freehold owners',
+              meta: { type: 'text' },
+              status: 'received',
+              created_at: '2026-12-02T17:49:00Z',
+            },
+            {
+              id: 2,
+              direction: 'in',
+              body: '[edit message]',
+              meta: { type: 'edit' },
+              status: 'received',
+              created_at: '2026-12-02T17:50:00Z',
+            },
+          ],
+        };
+      }
+      return {};
+    });
+    renderInbox();
+    await user.click(await screen.findByText('Luigi'));
+    expect(await screen.findByText(/Hi Thankyou very much/)).toBeInTheDocument();
+    expect(screen.getByText(/Edited/)).toBeInTheDocument();
+    expect(screen.queryByText('[edit message]')).not.toBeInTheDocument();
+  });
+
+  it('shows a readable label instead of [unsupported message]', async () => {
+    const user = userEvent.setup();
+    api.get.mockImplementation(async (path) => {
+      if (path.startsWith('/messages/threads?')) {
+        return {
+          threads: [{ ...THREAD, last_preview: '[unsupported message]' }],
+          counts: { pending: 1, converted: 0, ignored: 0 },
+        };
+      }
+      if (path === '/messages/threads/8') {
+        return {
+          thread: THREAD,
+          messages: [{
+            id: 1,
+            direction: 'in',
+            body: '[unsupported message]',
+            meta: { type: 'unsupported' },
+            status: 'received',
+            created_at: '2026-12-02T21:02:00Z',
+          }],
+        };
+      }
+      return {};
+    });
+    renderInbox();
+    expect(await screen.findByText(/isn’t available here/i)).toBeInTheDocument();
+    await user.click(await screen.findByText('Luigi'));
+    expect(screen.getAllByText(/isn’t available here/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText('[unsupported message]')).not.toBeInTheDocument();
+  });
+
+  it('shows a reaction emoji on the original bubble instead of [reaction message]', async () => {
+    const user = userEvent.setup();
+    api.get.mockImplementation(async (path) => {
+      if (path.startsWith('/messages/threads?')) {
+        return { threads: [THREAD], counts: { pending: 1, converted: 0, ignored: 0 } };
+      }
+      if (path === '/messages/threads/8') {
+        return {
+          thread: THREAD,
+          messages: [
+            {
+              id: 1,
+              direction: 'in',
+              body: 'Hi Paul, James has just asked me to make contact for an invoice',
+              meta: { type: 'text', reactions: [{ emoji: '👍', from: 'in' }] },
+              status: 'received',
+              created_at: '2026-12-03T15:38:00Z',
+            },
+            {
+              id: 2,
+              direction: 'in',
+              body: '[reaction message]',
+              meta: { type: 'reaction' },
+              status: 'received',
+              created_at: '2026-12-03T15:40:00Z',
+            },
+          ],
+        };
+      }
+      return {};
+    });
+    renderInbox();
+    await user.click(await screen.findByText('Luigi'));
+    expect(await screen.findByText(/Hi Paul, James/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Reaction 👍')).toBeInTheDocument();
+    expect(screen.queryByText('[reaction message]')).not.toBeInTheDocument();
+  });
+
   it('offers a back control once a chat is open', async () => {
     const user = userEvent.setup();
     renderInbox();

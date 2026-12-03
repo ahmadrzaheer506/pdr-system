@@ -51,6 +51,11 @@ router.put('/read-all', asyncHandler(async (req, res) => {
   res.json({ ok: true });
 }));
 
+router.delete('/clear', asyncHandler(async (req, res) => {
+  await Notification.destroy({ where: { user_id: req.user.id } });
+  res.json({ ok: true });
+}));
+
 router.put('/:id/read', asyncHandler(async (req, res) => {
   const row = await Notification.findOne({
     where: { id: req.params.id, user_id: req.user.id },

@@ -44,7 +44,7 @@ Cost is usage-based — for one scheduling run per day, expect **pennies per day
 
 ## 3. WhatsApp Business Platform (Meta Cloud API)
 
-**Powers:** customer WhatsApp conversations in the CRM, sending quotes as PDF documents, automatic quote follow-ups (§9.1, §9.4, §10.2).
+**Powers:** customer WhatsApp conversations in the CRM, sending quotes and invoices as PDF documents, automatic quote follow-ups (§9.1, §9.4, §10.2).
 
 What I need from you/Paul:
 1. **A Meta Business Manager (Business Portfolio)** for Paul Douglas Roofing, verified (business.facebook.com → Settings → Business Verification — needs Companies House details or a utility bill).
@@ -61,6 +61,7 @@ What I need from you/Paul:
 5. **Message templates submitted for approval** (Business Manager → WhatsApp Manager → Message Templates). Meta requires pre-approved templates for any business-initiated message (quotes, follow-ups). Drafts to submit (also in Settings → Templates in the app):
    - `quote_sent` — "Hi {{1}}, thanks for having us out. Your quotation from Paul Douglas Roofing is attached. Any questions, just reply here."
    - `quote_followup` — "Hi {{1}}, just checking you received our quotation for {{2}}. How are you getting on with it? Happy to answer any questions."
+   - `invoice_sent` — DOCUMENT header (PDF) plus body with one variable `{{1}}` (first name). Example: "Hi {{1}}, please find your invoice from Paul Douglas Roofing attached. Any questions, just reply here." Set `WHATSAPP_TEMPLATE_INVOICE` if the Meta name differs.
    - Approval typically takes minutes–48h; occasionally rejected and needs rewording. **Submit these early** — it's the only external review that can delay the WhatsApp go-live.
 
 **Platform rule to be aware of:** WhatsApp allows free-form replies only within 24h of the customer's last message; outside that window only approved templates can be sent. The app handles this automatically (templates for outbound-initiated, free-form inside the window).

@@ -54,7 +54,7 @@ async function sendWhatsAppTextOrTemplate(destPhone, body, template, templatePar
  * Send an outbound message to a customer on a channel.
  * kind: 'text' | 'document'. Returns the created message row id + simulated flag.
  */
-async function sendToCustomer(customerId, channel, body, { userId = null, docUrl = null, docName = null, template = null, templateParams = [], templateHeaderDocument = null, subject = null, attachments = [], phone: phoneOverride = null, email: emailOverride = null, leadId = null, allowTextFallback = true, quoteId = null, quoteRef = null } = {}) {
+async function sendToCustomer(customerId, channel, body, { userId = null, docUrl = null, docName = null, template = null, templateParams = [], templateHeaderDocument = null, subject = null, attachments = [], phone: phoneOverride = null, email: emailOverride = null, leadId = null, allowTextFallback = true, quoteId = null, quoteRef = null, invoiceId = null, invoiceRef = null } = {}) {
   const customer = await contacts.loadCustomerWithContacts(customerId);
   if (!customer) throw new Error('Customer not found');
   let destPhone = phoneOverride;
@@ -74,12 +74,20 @@ async function sendToCustomer(customerId, channel, body, { userId = null, docUrl
   let meta_ = {};
   if (quoteId) meta_.quote_id = quoteId;
   if (quoteRef) meta_.quote_ref = quoteRef;
+  if (invoiceId) meta_.invoice_id = invoiceId;
+  if (invoiceRef) meta_.invoice_ref = invoiceRef;
 
   try {
     if (channel === 'whatsapp') {
       if (!destPhone) throw new Error('Customer has no phone number on record');
       whatsapp.logWhatsApp?.('info', 'send_start', {
-        customerId, quoteId: quoteId || null, quoteRef: quoteRef || null, to: destPhone, template: template || null,
+        customerId,
+        quoteId: quoteId || null,
+        quoteRef: quoteRef || null,
+        invoiceId: invoiceId || null,
+        invoiceRef: invoiceRef || null,
+        to: destPhone,
+        template: template || null,
       });
       const attachPdf = docUrl && whatsapp.canMetaFetchMedia(docUrl);
       if (docUrl && !attachPdf) {
@@ -135,7 +143,14 @@ async function sendToCustomer(customerId, channel, body, { userId = null, docUrl
     }
   } catch (err) {
     whatsapp.logWhatsApp?.('error', 'send_failed', {
-      customerId, channel, quoteId: quoteId || null, quoteRef: quoteRef || null, error: err.message, graphCode: err.graphCode || null,
+      customerId,
+      channel,
+      quoteId: quoteId || null,
+      quoteRef: quoteRef || null,
+      invoiceId: invoiceId || null,
+      invoiceRef: invoiceRef || null,
+      error: err.message,
+      graphCode: err.graphCode || null,
     });
     if (isAddressingError(err)) throw err;
     meta_.error = err.message;
@@ -166,7 +181,14 @@ async function sendToCustomer(customerId, channel, body, { userId = null, docUrl
   });
   await Customer.update({ updated_at: new Date() }, { where: { id: customerId } });
   whatsapp.logWhatsApp?.('info', 'send_saved', {
-    customerId, channel, quoteId: quoteId || null, status, simulated: !!result.simulated, waId: result.wa_id || null, messageId: created.id,
+    customerId,
+    channel,
+    quoteId: quoteId || null,
+    invoiceId: invoiceId || null,
+    status,
+    simulated: !!result.simulated,
+    waId: result.wa_id || null,
+    messageId: created.id,
   });
   return {
     messageId: created.id,

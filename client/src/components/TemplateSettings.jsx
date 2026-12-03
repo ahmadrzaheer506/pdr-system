@@ -7,6 +7,7 @@ const CORE_FIELDS = [
   { key: 'quote_sent_whatsapp', label: 'Quote sent (WhatsApp)' },
   { key: 'quote_email_subject', label: 'Quote email subject' },
   { key: 'quote_email_body', label: 'Quote email body' },
+  { key: 'invoice_sent_whatsapp', label: 'Invoice sent (WhatsApp)' },
   { key: 'invoice_email_subject', label: 'Invoice email subject' },
   { key: 'invoice_email_body', label: 'Invoice email body' },
 ];
@@ -223,6 +224,7 @@ export default function TemplateSettings({ canEdit }) {
             <div className="rounded-xl border border-slate-200 p-4">
               <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-400">Invoice</p>
               <div className="grid gap-3 lg:grid-cols-2">
+                <TemplateField field={field('invoice_sent_whatsapp')} value={settings.templates.invoice_sent_whatsapp} onChange={setCore('invoice_sent_whatsapp')} canEdit={canEdit} />
                 <TemplateField field={field('invoice_email_subject')} value={settings.templates.invoice_email_subject} onChange={setCore('invoice_email_subject')} canEdit={canEdit} />
                 <div className="lg:col-span-2">
                   <TemplateField field={field('invoice_email_body')} value={settings.templates.invoice_email_body} onChange={setCore('invoice_email_body')} canEdit={canEdit} />

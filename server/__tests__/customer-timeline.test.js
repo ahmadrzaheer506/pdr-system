@@ -59,4 +59,14 @@ describe('customer timeline (requirement 2.3)', () => {
     ]);
     expect(kept.map((m) => m.id)).toEqual([1, 3]);
   });
+
+  test('conversationMessages drops leftover WhatsApp [edit message] bubbles', () => {
+    const { conversationMessages } = require('../customerTimeline');
+    const kept = conversationMessages([
+      { id: 1, channel: 'whatsapp', body: 'Hi Thankyou very much', meta: { type: 'text' } },
+      { id: 2, channel: 'whatsapp', body: '[edit message]', meta: { type: 'edit' } },
+    ]);
+    expect(kept.map((m) => m.id)).toEqual([1]);
+    expect(kept[0].meta.edited).toBe(true);
+  });
 });

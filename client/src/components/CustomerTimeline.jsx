@@ -7,6 +7,8 @@ import { TIMELINE_LABELS, timelineChannelLabel, timelineStatusLabel } from '../l
 import { websiteEnquiryView } from '../lib/websiteEnquiry.js';
 import WebsiteEnquiryDetails from './WebsiteEnquiryDetails.jsx';
 import MessageMedia, { shouldHideMediaCaption } from './MessageMedia.jsx';
+import MessageReactionBadge from './MessageReactionBadge.jsx';
+import { foldEditPlaceholders, isEditedMessage, reactionEmojis, friendlyWhatsAppBody } from '../lib/whatsappMessage.js';
 
 const MEDIA_SUMMARY = {
   image: 'Photo',
@@ -16,7 +18,9 @@ const MEDIA_SUMMARY = {
   document: 'Document',
 };
 
-function humanMessageSummary(summary) {
+function humanMessageSummary(summary, meta) {
+  const friendly = friendlyWhatsAppBody(summary, meta);
+  if (friendly !== String(summary || '')) return friendly;
   const raw = String(summary || '').trim();
   const bracket = raw.match(/^\[(\w+)(?:\s+message)?\]$/i);
   if (bracket) {
@@ -55,17 +59,18 @@ function MessageBubble({ item, customerId }) {
   const lead = { source: item.meta?.channel, message: item.summary, meta: item.meta };
   const enquiry = websiteEnquiryView(lead);
   const bubbleWidth = enquiry ? 'w-full max-w-full' : 'w-full max-w-full sm:max-w-[85%]';
-  const summary = humanMessageSummary(item.summary);
+  const summary = humanMessageSummary(item.summary, item.meta);
+  const reacted = reactionEmojis(item.meta).length > 0;
   return (
-    <div className={`flex ${out ? 'justify-end' : 'justify-start'}`}>
-      <div className={`${bubbleWidth} min-w-0 rounded-xl px-3 py-2.5 text-sm sm:px-3.5 ${out ? 'bg-navy-900 text-white' : 'bg-slate-100 text-slate-800'}`}>
+    <div className={`flex ${out ? 'justify-end' : 'justify-start'} ${reacted ? 'mb-2' : ''}`}>
+      <div className={`relative ${bubbleWidth} min-w-0 rounded-xl px-3 py-2.5 text-sm sm:px-3.5 ${out ? 'bg-navy-900 text-white' : 'bg-slate-100 text-slate-800'}`}>
         <div className={`flex items-center gap-1.5 text-[11px] mb-1 flex-wrap ${out ? 'text-white/70' : 'text-slate-500'}`}>
           <Icon size={11} />
           <span>{timelineChannelLabel(item)}</span>
           {statusLabel && (
             <span className={failed ? (out ? 'text-red-200' : 'text-red-600') : ''}>· {statusLabel}</span>
           )}
-          <span>· {fmtDateTime(item.at)}</span>
+          <span>· {fmtDateTime(item.at)}{isEditedMessage(item.meta) ? <span className="italic"> · Edited</span> : null}</span>
         </div>
         {enquiry ? (
           <WebsiteEnquiryDetails className="mt-1.5" lead={lead} />
@@ -80,6 +85,7 @@ function MessageBubble({ item, customerId }) {
         {failed && item.meta?.error && (
           <p className={`text-[11px] mt-1.5 whitespace-pre-wrap ${out ? 'text-red-100/90' : 'text-red-700'}`}>{item.meta.error}</p>
         )}
+        <MessageReactionBadge meta={item.meta} align={out ? 'out' : 'in'} />
       </div>
     </div>
   );
@@ -127,7 +133,7 @@ export default function CustomerTimeline({ items, customerId }) {
       role="region"
       aria-label="Activity timeline"
     >
-      {items.map((item) => (
+      {foldEditPlaceholders(items).map((item) => (
         item.type === 'message' || item.type === 'call' || item.type === 'note'
           ? <MessageBubble key={item.id} item={item} customerId={customerId} />
           : <RecordEvent key={item.id} item={item} />

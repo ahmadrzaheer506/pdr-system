@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bell, KeyRound, LogOut, Menu, User, X } from 'lucide-react';
+import { Bell, BellOff, CheckCheck, KeyRound, LogOut, Menu, Trash2, User, X } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { api } from '../lib/api';
 import { formatNotificationTime, unreadBadgeLabel } from '../lib/notifications.js';
@@ -32,6 +32,8 @@ export default function AppHeader({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [clearOpen, setClearOpen] = useState(false);
+  const [acting, setActing] = useState(null);
   const [items, setItems] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
 
@@ -86,10 +88,25 @@ export default function AppHeader({
   };
 
   const markAllRead = async () => {
+    if (!unreadCount || acting) return;
+    setActing('read-all');
     try {
       await api.put('/notifications/read-all');
       loadNotifications();
     } catch { /* keep the list */ }
+    finally { setActing(null); }
+  };
+
+  const clearAll = async () => {
+    if (!items.length || acting) return;
+    setActing('clear');
+    try {
+      await api.del('/notifications/clear');
+      setItems([]);
+      setUnreadCount(0);
+      setClearOpen(false);
+    } catch { /* keep the list */ }
+    finally { setActing(null); }
   };
 
   const doLogout = async () => {
@@ -212,71 +229,117 @@ export default function AppHeader({
         <div className="fixed inset-0 z-[60] animate-in fade-in duration-200">
           <button
             type="button"
-            className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm transition-all"
+            className="absolute inset-0 bg-slate-950/40 backdrop-blur-[2px]"
             aria-label="Close notifications"
             onClick={() => setNotificationsOpen(false)}
           />
-          <aside className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col animate-in slide-in-from-right duration-300 bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200/60 bg-gradient-to-b from-slate-50/50 to-white px-6 py-5">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">Notifications</h2>
-                <p className="text-xs font-medium text-slate-500 mt-1">
-                  {unreadCount > 0 ? `${unreadCount} unread notification${unreadCount > 1 ? 's' : ''}` : 'All caught up'}
-                </p>
+          <aside className="absolute inset-y-0 right-0 flex w-full max-w-[26rem] flex-col overflow-hidden bg-white shadow-[0_0_40px_rgba(15,23,42,0.18)] sm:rounded-l-3xl">
+            <div className="shrink-0 border-b border-slate-100 px-5 pb-3 pt-5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <h2 className="text-[17px] font-semibold tracking-tight text-slate-900">Notifications</h2>
+                  {unreadCount > 0 ? (
+                    <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-brand-500 px-1.5 text-[10px] font-semibold text-white">
+                      {unreadBadgeLabel(unreadCount)}
+                    </span>
+                  ) : items.length > 0 ? (
+                    <span className="text-[13px] font-medium text-slate-400">All caught up</span>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNotificationsOpen(false)}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+                  aria-label="Close"
+                >
+                  <X size={18} />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setNotificationsOpen(false)}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition-all hover:bg-slate-100 hover:text-slate-600 active:scale-95"
-                aria-label="Close"
-              >
-                <X size={20} />
-              </button>
+              {items.length > 0 && (
+                <div className="mt-3 flex items-center justify-end gap-1">
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50"
+                      disabled={!!acting}
+                      onClick={markAllRead}
+                    >
+                      <CheckCheck size={15} strokeWidth={2} />
+                      {acting === 'read-all' ? 'Marking…' : 'Mark all as read'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50"
+                    disabled={!!acting}
+                    onClick={() => setClearOpen(true)}
+                  >
+                    <Trash2 size={14} strokeWidth={2} />
+                    Clear all
+                  </button>
+                </div>
+              )}
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50/30 p-4 space-y-2.5">
+            <div className="min-h-0 flex-1 overflow-y-auto">
               {items.length === 0 ? (
-                <p className="text-sm text-slate-500 text-center py-8">Nothing yet.</p>
-              ) : items.map((n) => {
+                <div className="flex h-full flex-col items-center justify-center px-8 text-center">
+                  <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-50 text-slate-300">
+                    <BellOff size={22} />
+                  </div>
+                  <p className="text-sm font-medium text-slate-700">You are all caught up</p>
+                  <p className="mt-1 text-[13px] leading-relaxed text-slate-400">New messages and updates will land here.</p>
+                </div>
+              ) : items.map((n, index) => {
                 const unread = !n.read_at;
                 return (
                   <button
                     type="button"
                     key={n.id}
                     onClick={() => openNotification(n)}
-                    className={`group w-full text-left cursor-pointer rounded-2xl border px-4 py-4 shadow-sm transition-all hover:shadow-md active:scale-[0.98] ${
-                      unread
-                        ? 'border-brand-200/60 bg-gradient-to-br from-brand-50/80 to-brand-50/40 hover:border-brand-300'
-                        : 'border-slate-200/60 bg-white hover:border-slate-300'
-                    }`}
+                    className={`group relative flex w-full gap-3 px-5 py-3.5 text-left transition-colors hover:bg-slate-50 ${
+                      index > 0 ? 'border-t border-slate-100' : ''
+                    } ${unread ? 'bg-brand-50/40' : 'bg-white'}`}
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2.5">
-                          <p className="text-sm font-semibold text-slate-900 group-hover:text-brand-700 transition-colors">{n.title}</p>
-                          {unread && (
-                            <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-gradient-to-br from-brand-500 to-brand-600 shadow-lg shadow-brand-500/40" />
-                          )}
-                        </div>
-                        <p className="text-sm leading-relaxed text-slate-600 mt-1.5">{n.message}</p>
-                      </div>
-                      <span className="shrink-0 text-[11px] font-medium text-slate-400 mt-0.5">{formatNotificationTime(n.created_at)}</span>
-                    </div>
+                    <span
+                      className={`mt-2 h-2 w-2 shrink-0 rounded-full ${unread ? 'bg-brand-500' : 'bg-transparent'}`}
+                      aria-hidden
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-start justify-between gap-3">
+                        <p className={`text-[13px] leading-snug ${unread ? 'font-semibold text-slate-900' : 'font-medium text-slate-700'}`}>
+                          {n.title}
+                        </p>
+                        <span className="shrink-0 pt-px text-[11px] tabular-nums text-slate-400">
+                          {formatNotificationTime(n.created_at)}
+                        </span>
+                      </span>
+                      <p className="mt-1 line-clamp-3 text-[13px] leading-relaxed text-slate-500">{n.message}</p>
+                    </span>
                   </button>
                 );
               })}
             </div>
-            <div className="border-t border-slate-200/60 bg-white px-6 py-4 shadow-[0_-4px_12px_-2px_rgba(0,0,0,0.04)]">
-              <button
-                type="button"
-                className="w-full rounded-xl bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-700 transition-all hover:bg-slate-200 active:scale-[0.98]"
-                onClick={markAllRead}
-              >
-                Mark all as read
-              </button>
-            </div>
           </aside>
         </div>
       )}
+
+      <Modal
+        open={clearOpen}
+        onClose={() => !acting && setClearOpen(false)}
+        title="Clear notifications"
+      >
+        <p className="text-sm text-slate-600">
+          This removes all notifications from your list. New ones will still appear.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="btn-secondary" disabled={acting === 'clear'} onClick={() => setClearOpen(false)}>
+            Cancel
+          </button>
+          <button type="button" className="btn-danger" disabled={acting === 'clear'} onClick={clearAll}>
+            {acting === 'clear' ? 'Clearing…' : 'Clear all'}
+          </button>
+        </div>
+      </Modal>
 
       <Modal open={logoutOpen} onClose={() => !loggingOut && setLogoutOpen(false)} title="Sign out">
         <p className="text-sm text-slate-600">Are you sure you want to sign out?</p>

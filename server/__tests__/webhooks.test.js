@@ -25,6 +25,8 @@ jest.mock('../services/whatsappInbox', () => ({
   ingestWhatsAppMessage: jest.fn(),
   ingestChannelMessage: jest.fn(),
   attachInboundMedia: jest.fn().mockResolvedValue(undefined),
+  applyWhatsAppEdit: jest.fn(),
+  applyWhatsAppReaction: jest.fn(),
 }));
 jest.mock('../services/whatsappDelivery', () => ({
   applyWhatsAppMessageStatuses: jest.fn().mockResolvedValue(undefined),
@@ -45,7 +47,7 @@ const crypto = require('crypto');
 const request = require('supertest');
 const express = require('express');
 const { ingestInbound } = require('../services/messenger');
-const { ingestWhatsAppMessage, ingestChannelMessage, attachInboundMedia } = require('../services/whatsappInbox');
+const { ingestWhatsAppMessage, ingestChannelMessage, attachInboundMedia, applyWhatsAppEdit, applyWhatsAppReaction } = require('../services/whatsappInbox');
 const { applyWhatsAppMessageStatuses } = require('../services/whatsappDelivery');
 const notes = require('../customerNotes');
 const meta = require('../integrations/meta');
@@ -80,6 +82,8 @@ describe('inbound webhooks (requirement 3.2)', () => {
     ingestInbound.mockResolvedValue({ customerId: 1, leadId: 2, messageId: 3, matched: false });
     ingestWhatsAppMessage.mockResolvedValue({ threadId: 8, messageId: 9, customerId: null, leadId: null });
     ingestChannelMessage.mockResolvedValue({ threadId: 8, messageId: 9, customerId: null, leadId: null });
+    applyWhatsAppEdit.mockResolvedValue({ threadId: 8, messageId: 9, edited: true });
+    applyWhatsAppReaction.mockResolvedValue({ threadId: 8, messageId: 9, reacted: true, emoji: '👍' });
     meta.fetchLeadgen.mockResolvedValue(null);
     meta.fetchProfileName.mockResolvedValue(null);
     whatsapp.isConfigured.mockReturnValue(false);
@@ -184,6 +188,111 @@ describe('inbound webhooks (requirement 3.2)', () => {
       expect.objectContaining({ type: 'image', image: expect.objectContaining({ id: 'media-99' }) }),
       expect.objectContaining({ threadId: 8, messageId: 9 }),
     );
+  });
+
+  test('WhatsApp edit events update the original message instead of ingesting a new bubble', async () => {
+    const res = await request(app).post('/whatsapp').send({
+      entry: [{
+        changes: [{
+          value: {
+            messages: [{
+              id: 'wamid.edit',
+              from: '447722732661',
+              type: 'edit',
+              edit: {
+                original_message_id: 'wamid.orig',
+                message: { type: 'text', text: { body: 'Updated after talking to owners' } },
+              },
+            }],
+            contacts: [{ profile: { name: 'Lauren Moore' } }],
+          },
+        }],
+      }],
+    });
+    expect(res.status).toBe(200);
+    expect(applyWhatsAppEdit).toHaveBeenCalledWith({
+      name: 'Lauren Moore',
+      phone: '+447722732661',
+      originalWaId: 'wamid.orig',
+      body: 'Updated after talking to owners',
+      inner: { type: 'text', text: { body: 'Updated after talking to owners' } },
+      eventId: 'wamid.edit',
+    });
+    expect(ingestWhatsAppMessage).not.toHaveBeenCalled();
+  });
+
+  test('unsupported WhatsApp edit events are not stored as [edit message]', async () => {
+    const res = await request(app).post('/whatsapp').send({
+      entry: [{
+        changes: [{
+          value: {
+            messages: [{
+              id: 'wamid.edit2',
+              from: '447722732661',
+              type: 'unsupported',
+              unsupported: { type: 'edit', original_message_id: 'wamid.orig' },
+            }],
+            contacts: [{ profile: { name: 'Lauren Moore' } }],
+          },
+        }],
+      }],
+    });
+    expect(res.status).toBe(200);
+    expect(applyWhatsAppEdit).toHaveBeenCalledWith(expect.objectContaining({
+      originalWaId: 'wamid.orig',
+      body: '',
+    }));
+    expect(ingestWhatsAppMessage).not.toHaveBeenCalled();
+  });
+
+  test('unsupported WhatsApp types are stored with a readable label, not [unsupported message]', async () => {
+    const res = await request(app).post('/whatsapp').send({
+      entry: [{
+        changes: [{
+          value: {
+            messages: [{
+              id: 'wamid.unsup',
+              from: '447441359324',
+              type: 'unsupported',
+              errors: [{ code: 131051, title: 'Unsupported message type' }],
+            }],
+            contacts: [{ wa_id: '447441359324' }],
+          },
+        }],
+      }],
+    });
+    expect(res.status).toBe(200);
+    expect(ingestWhatsAppMessage).toHaveBeenCalledWith(expect.objectContaining({
+      phone: '+447441359324',
+      body: 'This WhatsApp message isn’t available here',
+      meta: expect.objectContaining({ type: 'unsupported', error_code: 131051 }),
+    }));
+  });
+
+  test('WhatsApp reaction events attach to the original message instead of ingesting a new bubble', async () => {
+    const res = await request(app).post('/whatsapp').send({
+      entry: [{
+        changes: [{
+          value: {
+            messages: [{
+              id: 'wamid.react',
+              from: '441625682996',
+              type: 'reaction',
+              reaction: { message_id: 'wamid.orig', emoji: '👍' },
+            }],
+            contacts: [{ profile: { name: 'Element Kitchens' } }],
+          },
+        }],
+      }],
+    });
+    expect(res.status).toBe(200);
+    expect(applyWhatsAppReaction).toHaveBeenCalledWith({
+      originalWaId: 'wamid.orig',
+      emoji: '👍',
+      eventId: 'wamid.react',
+      from: 'in',
+    });
+    expect(ingestWhatsAppMessage).not.toHaveBeenCalled();
   });
 
   test('WhatsApp delivery statuses are applied to the outbound message', async () => {

@@ -1226,7 +1226,29 @@ describe('CustomerDetail type (requirement 2.1)', () => {
     api.post.mockResolvedValue({ ok: true });
     renderDetail();
     await user.click(await screen.findByRole('button', { name: /send email/i }));
-    expect(api.post).toHaveBeenCalledWith('/invoices/12/send');
+    expect(api.post).toHaveBeenCalledWith('/invoices/12/send', { channels: ['email'] });
+  });
+
+  it('sends invoice WhatsApp from the invoices card', async () => {
+    const user = userEvent.setup();
+    api.get.mockImplementation((path) => {
+      if (String(path).includes('/settings/users')) {
+        return Promise.resolve({ users: [] });
+      }
+      return Promise.resolve({
+        ...DETAIL,
+        invoices: [{
+          id: 12,
+          ref: 'INV-2026-0010',
+          status: 'draft',
+          total: 657.6,
+        }],
+      });
+    });
+    api.post.mockResolvedValue({ ok: true, whatsapp: { waId: 'wamid.1' } });
+    renderDetail();
+    await user.click(await screen.findByRole('button', { name: /send whatsapp/i }));
+    expect(api.post).toHaveBeenCalledWith('/invoices/12/send', { channels: ['whatsapp'] });
   });
 
   it('shows sending on invoice email until the request finishes', async () => {

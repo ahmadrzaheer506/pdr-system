@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import AppHeader from './AppHeader.jsx';
@@ -26,7 +26,7 @@ vi.mock('../lib/auth.jsx', () => ({
 }));
 
 vi.mock('../lib/api', () => ({
-  api: { get: vi.fn(), put: vi.fn() },
+  api: { get: vi.fn(), put: vi.fn(), del: vi.fn() },
 }));
 
 describe('AppHeader', () => {
@@ -47,6 +47,7 @@ describe('AppHeader', () => {
       unread: 2,
     });
     api.put.mockResolvedValue({ ok: true });
+    api.del.mockResolvedValue({ ok: true });
   });
 
   it('opens the profile popover with user details and profile link', async () => {
@@ -88,6 +89,19 @@ describe('AppHeader', () => {
     await user.click(screen.getByRole('button', { name: /mark all as read/i }));
     await waitFor(() => {
       expect(api.put).toHaveBeenCalledWith('/notifications/read-all');
+    });
+  });
+
+  it('clears all notifications after confirm', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><AppHeader profileHref="/profile" /></MemoryRouter>);
+    await user.click(screen.getByRole('button', { name: 'Notifications' }));
+    await user.click(screen.getByRole('button', { name: /clear all/i }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/removes all notifications from your list/i)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: /^clear all$/i }));
+    await waitFor(() => {
+      expect(api.del).toHaveBeenCalledWith('/notifications/clear');
     });
   });
 

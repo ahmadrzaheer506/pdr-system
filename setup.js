@@ -131,7 +131,7 @@ async function yesNo(question, defaultYes = true) {
   }
 
   // ---------- WhatsApp ----------
-  await section('3. WhatsApp Business (Meta Cloud API)', 'Powers the WhatsApp inbox, quote sending and automatic follow-ups.');
+  await section('3. WhatsApp Business (Meta Cloud API)', 'Powers the WhatsApp inbox, quote and invoice sending and automatic follow-ups.');
   if (await yesNo('Configure WhatsApp now?', false)) {
     env.WHATSAPP_ACCESS_TOKEN = await prompt(env, 'WHATSAPP_ACCESS_TOKEN', 'Permanent System User access token', {
       secret: true, hint: 'Business Settings → System Users → Generate token (whatsapp_business_messaging + management). Not the 24h test token.',
@@ -140,6 +140,7 @@ async function yesNo(question, defaultYes = true) {
     env.WHATSAPP_BUSINESS_ACCOUNT_ID = await prompt(env, 'WHATSAPP_BUSINESS_ACCOUNT_ID', 'WhatsApp Business Account (WABA) ID');
     env.WHATSAPP_TEMPLATE_QUOTE = (await prompt(env, 'WHATSAPP_TEMPLATE_QUOTE', 'Approved template name for sending quotes')) || 'quote_sent';
     env.WHATSAPP_TEMPLATE_FOLLOWUP = (await prompt(env, 'WHATSAPP_TEMPLATE_FOLLOWUP', 'Approved template name for follow-ups')) || 'quote_followup';
+    env.WHATSAPP_TEMPLATE_INVOICE = (await prompt(env, 'WHATSAPP_TEMPLATE_INVOICE', 'Approved template name for sending invoices')) || 'invoice_sent';
   }
 
   // ---------- Facebook ----------

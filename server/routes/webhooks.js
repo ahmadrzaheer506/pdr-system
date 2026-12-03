@@ -1,22 +1,20 @@
 const express = require('express');
 const { logIntegrationEvent, Lead } = require('../models');
 const { ingestInbound } = require('../services/messenger');
-const { ingestWhatsAppMessage, ingestChannelMessage, attachInboundMedia } = require('../services/whatsappInbox');
+const { ingestWhatsAppMessage, ingestChannelMessage, attachInboundMedia, applyWhatsAppEdit, applyWhatsAppReaction } = require('../services/whatsappInbox');
 const { applyWhatsAppMessageStatuses } = require('../services/whatsappDelivery');
+const {
+  inboundWhatsAppBody,
+  isWhatsAppEditEvent,
+  parseWhatsAppEdit,
+  isWhatsAppReactionEvent,
+  parseWhatsAppReaction,
+  isWhatsAppSkipEvent,
+} = require('../whatsappInbound');
 const email = require('../integrations/email');
 const meta = require('../integrations/meta');
 const whatsapp = require('../integrations/whatsapp');
 const websiteEnquiry = require('../services/websiteEnquiry');
-
-const WA_BODY_LABEL = Object.freeze({
-  image: 'Photo',
-  sticker: 'Sticker',
-  video: 'Video',
-  audio: 'Voice note',
-  document: 'Document',
-  location: 'Location',
-  contacts: 'Contact card',
-});
 
 const router = express.Router();
 
@@ -47,23 +45,6 @@ function requireMetaSignature(req, res, next) {
     return res.sendStatus(403);
   }
   next();
-}
-
-function inboundWhatsAppBody(msg) {
-  if (!msg) return '';
-  if (msg.type === 'text') return (msg.text && msg.text.body) || '';
-  if (msg.type === 'button') return (msg.button && msg.button.text) || '';
-  if (msg.type === 'interactive') {
-    return msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || '[interactive reply]';
-  }
-  const caption = msg.image?.caption || msg.document?.caption || msg.video?.caption || msg.caption;
-  if (caption) return String(caption);
-  if (msg.type === 'document' && msg.document?.filename) return String(msg.document.filename);
-  if (msg.type === 'location' && msg.location) {
-    const loc = msg.location;
-    return [loc.name, loc.address].filter(Boolean).join(', ') || 'Location';
-  }
-  return WA_BODY_LABEL[msg.type] || `[${msg.type || 'whatsapp'} message]`;
 }
 
 /**
@@ -108,17 +89,74 @@ router.post('/whatsapp', metaJson, requireMetaSignature, async (req, res) => {
         for (const msg of messages) {
           const phone = msg.from;
           const name = contact?.profile?.name || phone;
+          const formattedPhone = phone ? (String(phone).startsWith('+') ? String(phone) : `+${phone}`) : null;
+          if (isWhatsAppSkipEvent(msg)) {
+            console.info('[whatsapp]', { event: 'inbound_skipped', phone, type: msg.type || 'unknown' });
+            await logEvent('whatsapp', 'message.skipped', { phone, type: msg.type || 'unknown', wa_id: msg.id || null });
+            continue;
+          }
+          if (isWhatsAppReactionEvent(msg)) {
+            const reaction = parseWhatsAppReaction(msg);
+            console.info('[whatsapp]', {
+              event: 'inbound_reaction',
+              phone,
+              originalWaId: reaction.originalWaId,
+              emoji: reaction.emoji || null,
+            });
+            await applyWhatsAppReaction({
+              originalWaId: reaction.originalWaId,
+              emoji: reaction.emoji,
+              eventId: reaction.eventId,
+              from: 'in',
+            });
+            await logEvent('whatsapp', 'message.reacted', {
+              phone,
+              original_wa_id: reaction.originalWaId,
+              emoji: reaction.emoji || null,
+              wa_id: reaction.eventId,
+            });
+            continue;
+          }
+          if (isWhatsAppEditEvent(msg)) {
+            const edit = parseWhatsAppEdit(msg);
+            console.info('[whatsapp]', {
+              event: 'inbound_edit',
+              phone,
+              originalWaId: edit.originalWaId,
+              hasBody: !!edit.body,
+            });
+            const result = await applyWhatsAppEdit({
+              name,
+              phone: formattedPhone,
+              originalWaId: edit.originalWaId,
+              body: edit.body,
+              inner: edit.inner,
+              eventId: edit.eventId,
+            });
+            if (edit.inner && result && !result.skipped) {
+              await attachInboundMedia(edit.inner, result);
+            }
+            await logEvent('whatsapp', 'message.edited', {
+              phone,
+              original_wa_id: edit.originalWaId,
+              wa_id: edit.eventId,
+            });
+            continue;
+          }
           const body = inboundWhatsAppBody(msg);
           const mediaRef = whatsapp.inboundMediaRef(msg);
+          const unsupportedType = msg.unsupported && msg.unsupported.type ? String(msg.unsupported.type) : null;
           const msgMeta = {
             wa_id: msg.id || null,
             type: msg.type || 'text',
+            ...(unsupportedType ? { unsupported_type: unsupportedType } : {}),
+            ...(msg.errors && msg.errors[0] && msg.errors[0].code ? { error_code: msg.errors[0].code } : {}),
             ...(mediaRef ? { media_id: mediaRef.id } : {}),
           };
           console.info('[whatsapp]', { event: 'inbound_message', phone, type: msg.type || 'text' });
           const result = await ingestWhatsAppMessage({
             name,
-            phone: phone ? (String(phone).startsWith('+') ? String(phone) : `+${phone}`) : null,
+            phone: formattedPhone,
             body,
             meta: msgMeta,
           });

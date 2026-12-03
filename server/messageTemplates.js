@@ -10,6 +10,7 @@ const CORE_TEMPLATE_FIELDS = Object.freeze([
   { key: 'quote_sent_whatsapp', label: 'Quote sent (WhatsApp)' },
   { key: 'quote_email_subject', label: 'Quote email subject' },
   { key: 'quote_email_body', label: 'Quote email body' },
+  { key: 'invoice_sent_whatsapp', label: 'Invoice sent (WhatsApp)' },
   { key: 'invoice_email_subject', label: 'Invoice email subject' },
   { key: 'invoice_email_body', label: 'Invoice email body' },
 ]);

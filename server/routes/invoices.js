@@ -1,7 +1,8 @@
 const express = require('express');
+const crypto = require('crypto');
 const path = require('path');
 const { Op } = require('sequelize');
-const { Invoice, Job, Customer, Quote, InvoicePayment } = require('../models');
+const { Invoice, Job, Customer, Quote, InvoicePayment, Lead } = require('../models');
 const { nextRef, getSetting, money, DATA_DIR, plain, todayStr } = require('../db');
 const { requireAuth, requireOffice, asyncHandler } = require('../auth');
 const { setStage, logActivity, resolveLeadForCustomer } = require('../services/pipeline');
@@ -19,12 +20,26 @@ const invoicePayments = require('../invoicePayments');
 const PAYMENT_INCLUDE = [{ model: InvoicePayment, as: 'payments', separate: true, order: [['paid_at', 'DESC'], ['id', 'DESC']] }];
 const JOB_LEAD_INCLUDE = { model: Job, attributes: ['id', 'lead_id', 'value'], required: false };
 
+function hasContactValue(list, scalar) {
+  if (Array.isArray(list) && list.some((row) => String(row?.value || '').trim())) return true;
+  return !!String(scalar || '').trim();
+}
+
+function contactCapability(list, scalar) {
+  if (list === undefined && scalar === undefined) return undefined;
+  return hasContactValue(list, scalar);
+}
+
 function viewInvoice(row, customerName) {
   const o = plain(row);
   if (customerName !== undefined) o.customer_name = customerName;
   else if (o.Customer?.name) o.customer_name = o.Customer.name;
   o.lead_id = o.Job?.lead_id ?? o.lead_id ?? null;
   o.job_value = o.Job?.value ?? o.job_value ?? null;
+  const canWhatsApp = contactCapability(o.Customer?.phones, o.Customer?.phone);
+  const canEmail = contactCapability(o.Customer?.emails, o.Customer?.email);
+  if (canWhatsApp !== undefined) o.can_whatsapp = canWhatsApp;
+  if (canEmail !== undefined) o.can_email = canEmail;
   delete o.Customer;
   delete o.Job;
   return invoicePayments.decorateBalance(invoiceTax.decorateTaxView(o));
@@ -48,6 +63,56 @@ function customerHasEmail(customer) {
   return !!(customer && String(customer.email || '').trim());
 }
 
+function customerHasPhone(customer) {
+  return !!(customer && String(customer.phone || '').trim());
+}
+
+function renderTemplate(template, vars) {
+  return String(template || '').replace(/\{(\w+)\}/g, (_, k) => (
+    vars[k] !== undefined && vars[k] !== null ? vars[k] : ''
+  ));
+}
+
+function requestedChannels(body) {
+  const raw = body && body.channels;
+  if (Array.isArray(raw) && raw.length) {
+    return raw.filter((ch) => ch === 'whatsapp' || ch === 'email');
+  }
+  return ['email'];
+}
+
+function whatsappConfirmed(result) {
+  return !!(result && !result.simulated && result.status === 'sent' && result.waId);
+}
+
+function fileToken(filename) {
+  return crypto.createHmac('sha256', process.env.JWT_SECRET || 'dev-secret-change-me').update(filename).digest('hex').slice(0, 24);
+}
+
+function publicPdfUrl(filename) {
+  const base = String(process.env.APP_URL || 'http://localhost:4000').replace(/\/$/, '');
+  return `${base}/public-files/${fileToken(filename)}/${filename}`;
+}
+
+async function destinationContacts(customer, leadId) {
+  let destPhone = customer.phone;
+  let destEmail = customer.email;
+  if (!leadId) return { destPhone, destEmail, leadId: null };
+  const lead = await Lead.findByPk(leadId);
+  if (!lead || Number(lead.customer_id) !== Number(customer.id)) {
+    return { destPhone, destEmail, leadId };
+  }
+  if (typeof contacts.applyLeadContacts !== 'function') {
+    return { destPhone, destEmail, leadId };
+  }
+  const chosen = contacts.applyLeadContacts(customer, lead);
+  return {
+    destPhone: chosen.phone || destPhone,
+    destEmail: chosen.email || destEmail,
+    leadId,
+  };
+}
+
 const router = express.Router();
 router.use(requireAuth, requireOffice);
 
@@ -65,7 +130,15 @@ router.get('/', asyncHandler(async (req, res) => {
   const rows = await Invoice.findAll({
     where,
     include: [
-      { model: Customer, attributes: ['name'], required: true },
+      {
+        model: Customer,
+        attributes: ['name'],
+        required: true,
+        include: [
+          { association: 'phones', attributes: ['value'], required: false },
+          { association: 'emails', attributes: ['value'], required: false },
+        ],
+      },
       JOB_LEAD_INCLUDE,
       ...PAYMENT_INCLUDE,
     ],
@@ -218,15 +291,30 @@ router.post('/:id/pdf', asyncHandler(async (req, res) => {
 }));
 
 router.post('/:id/send', asyncHandler(async (req, res) => {
-  const invoice = await Invoice.findByPk(req.params.id);
+  const channels = requestedChannels(req.body);
+  if (!channels.length) {
+    return res.status(400).json({ error: 'Choose WhatsApp or email' });
+  }
+  const invoice = await Invoice.findByPk(req.params.id, { include: [JOB_LEAD_INCLUDE] });
   if (!invoice) return res.status(404).json({ error: 'Invoice not found' });
   if (!CAN_EMAIL_STATUSES.includes(invoice.status)) {
-    return res.status(400).json({ error: 'This invoice cannot be emailed' });
+    return res.status(400).json({ error: 'This invoice cannot be sent' });
   }
   const customer = await contacts.loadCustomerWithContacts(invoice.customer_id);
   if (!customer) return res.status(404).json({ error: 'Customer not found' });
-  if (!customerHasEmail(customer)) {
+  const dest = await destinationContacts(customer, invoice.Job?.lead_id || null);
+  const wantWa = channels.includes('whatsapp');
+  const wantEmail = channels.includes('email');
+  const hasPhone = !!String(dest.destPhone || '').trim();
+  const hasEmail = !!String(dest.destEmail || '').trim();
+  if (wantEmail && !hasEmail && !wantWa) {
     return res.status(400).json({ error: 'Customer has no email address on record' });
+  }
+  if (wantWa && !hasPhone && !wantEmail) {
+    return res.status(400).json({ error: 'Customer has no phone number on record' });
+  }
+  if (!hasPhone && !hasEmail) {
+    return res.status(400).json({ error: 'Customer has no phone number or email address on record' });
   }
 
   const filename = await invoicePdf(plain(invoice), customer);
@@ -249,28 +337,119 @@ router.post('/:id/send', asyncHandler(async (req, res) => {
     qbo = { simulated: false, error: detail };
   }
 
-  const templates = await getSetting('templates');
-  const vars = { name: (customer.name || '').split(' ')[0], ref: invoice.ref, title: 'your completed work', total: money(invoice.total), due_date: invoice.due_date };
-  let emailResult;
-  try {
-    emailResult = await sendToCustomer(customer.id, 'email', templates.invoice_email_body.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? ''), {
-      userId: req.user.id,
-      subject: templates.invoice_email_subject.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? ''),
-      attachments: [{ filename: `${invoice.ref}.pdf`, path: path.join(DATA_DIR, 'files', filename) }],
-      email: customer.email,
-    });
-  } catch (err) {
-    return res.status(400).json({ error: err.message || 'Could not send invoice email' });
+  const templates = await getSetting('templates') || {};
+  const vars = {
+    name: (customer.name || '').split(' ')[0],
+    ref: invoice.ref,
+    title: 'your completed work',
+    total: money(invoice.total),
+    due_date: invoice.due_date,
+  };
+  const results = {};
+  const errors = [];
+
+  for (const ch of channels) {
+    try {
+      if (ch === 'whatsapp') {
+        if (!hasPhone) throw new Error('Customer has no phone number on record');
+        console.info('[whatsapp]', {
+          event: 'invoice_send_start',
+          invoiceId: invoice.id,
+          ref: invoice.ref,
+          customerId: customer.id,
+          phone: dest.destPhone || null,
+        });
+        const wa = await sendToCustomer(customer.id, 'whatsapp', renderTemplate(templates.invoice_sent_whatsapp, vars), {
+          userId: req.user.id,
+          docUrl: publicPdfUrl(filename),
+          docName: `${invoice.ref}.pdf`,
+          template: process.env.WHATSAPP_TEMPLATE_INVOICE || 'invoice_sent',
+          templateParams: [vars.name],
+          templateHeaderDocument: {
+            link: publicPdfUrl(filename),
+            filename: `${invoice.ref}.pdf`,
+          },
+          phone: dest.destPhone,
+          leadId: dest.leadId,
+          allowTextFallback: false,
+          invoiceId: invoice.id,
+          invoiceRef: invoice.ref,
+        });
+        if (!whatsappConfirmed(wa)) {
+          throw new Error('WhatsApp did not confirm this invoice was sent. The customer has not received it.');
+        }
+        results.whatsapp = wa;
+        console.info('[whatsapp]', {
+          event: 'invoice_send_confirmed',
+          invoiceId: invoice.id,
+          ref: invoice.ref,
+          waId: wa.waId,
+          messageId: wa.messageId,
+        });
+      } else if (ch === 'email') {
+        if (!hasEmail) throw new Error('Customer has no email address on record');
+        results.email = await sendToCustomer(customer.id, 'email', renderTemplate(templates.invoice_email_body, vars), {
+          userId: req.user.id,
+          subject: renderTemplate(templates.invoice_email_subject, vars),
+          attachments: [{ filename: `${invoice.ref}.pdf`, path: path.join(DATA_DIR, 'files', filename) }],
+          email: dest.destEmail,
+          leadId: dest.leadId,
+        });
+      }
+    } catch (err) {
+      console.error('[whatsapp]', {
+        event: 'invoice_send_failed',
+        channel: ch,
+        invoiceId: invoice.id,
+        ref: invoice.ref,
+        error: err.message,
+        graphCode: err.graphCode || null,
+      });
+      errors.push(`${ch}: ${err.message}`);
+    }
+  }
+
+  if (Object.keys(results).length === 0) {
+    const detail = errors.length === 1
+      ? errors[0].replace(/^(whatsapp|email):\s*/i, '')
+      : `Could not send on any channel - ${errors.join('; ')}`;
+    if (wantWa && !results.whatsapp) {
+      await logActivity(
+        invoice.customer_id,
+        req.user.id,
+        'invoice_send_failed',
+        `WhatsApp failed for invoice ${invoice.ref}: ${detail}`,
+        'invoice',
+        invoice.id,
+      );
+    }
+    return res.status(400).json({ error: detail });
   }
 
   await invoice.update({ status: 'sent', sent_at: new Date() });
+  const via = Object.keys(results).join(' & ');
   const qboNote = qbo.error
     ? ` (QuickBooks error: ${qbo.error})`
     : qbo.simulated
       ? ' (QuickBooks simulated)'
       : ' and pushed to QuickBooks';
-  await logActivity(invoice.customer_id, req.user.id, 'invoice_sent', `Invoice ${invoice.ref} sent${qboNote}`, 'invoice', invoice.id);
-  res.json({ ok: true, qbo, email: emailResult, pdf: filename });
+  await logActivity(
+    invoice.customer_id,
+    req.user.id,
+    'invoice_sent',
+    `Invoice ${invoice.ref} sent via ${via}${qboNote}`,
+    'invoice',
+    invoice.id,
+  );
+  res.json({
+    ok: true,
+    qbo,
+    results,
+    errors,
+    email: results.email || null,
+    whatsapp: results.whatsapp || null,
+    pdf: filename,
+  });
 }));
 
 router.post('/:id/payment', asyncHandler(async (req, res) => {

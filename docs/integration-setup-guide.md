@@ -328,7 +328,7 @@ Ask your developer for the exact URL and verify token, then (or they do this on 
 4. Verify and save.  
 5. Subscribe to **messages**.
 
-### F. Message templates (quotes and follow-ups)
+### F. Message templates (quotes, invoices, and follow-ups)
 
 WhatsApp only allows free-form messages inside a short **customer-service window** (typically 24 hours after the customer last messaged you). **Approved templates** are generally required when your business **starts** the conversation or writes after that window — not only for “marketing-style” texts.
 
@@ -338,9 +338,11 @@ WhatsApp only allows free-form messages inside a short **customer-service window
      `Hi {{1}}, thanks for having us out. Your quotation from Paul Douglas Roofing is attached. Any questions, just reply here.`  
    - `quote_followup` — two variables `{{1}}` (first name) and `{{2}}` (job / quote title). Example:  
      `Hi {{1}}, just checking you received our quotation for {{2}}. How are you getting on with it? Happy to answer any questions.`  
+   - `invoice_sent` — DOCUMENT header (the invoice PDF) plus one variable `{{1}}` (first name). Example:  
+     `Hi {{1}}, please find your invoice from Paul Douglas Roofing attached. Any questions, just reply here.`  
 3. Language: **English (UK)** or **English (US)**. This CRM tries both (`en_GB` and `en_US`).  
 4. Wait for **Approved**. Approval in Meta does **not** by itself mean the CRM can send it — the **name** and **number of variables** must match.  
-5. Tell your developer the exact names (`WHATSAPP_TEMPLATE_QUOTE`, `WHATSAPP_TEMPLATE_FOLLOWUP`) if they differ from `quote_sent` / `quote_followup`.  
+5. Tell your developer the exact names (`WHATSAPP_TEMPLATE_QUOTE`, `WHATSAPP_TEMPLATE_FOLLOWUP`, `WHATSAPP_TEMPLATE_INVOICE`) if they differ from `quote_sent` / `quote_followup` / `invoice_sent`.  
 6. The Cloud API number must be the one whose Phone number ID you copied.  
 7. Test with a **staff phone** first. Never use a customer number until that test succeeds.
 
@@ -527,6 +529,7 @@ WHATSAPP_PHONE_NUMBER_ID=
 WHATSAPP_BUSINESS_ACCOUNT_ID=
 WHATSAPP_TEMPLATE_QUOTE=     (default quote_sent — exact Meta name)
 WHATSAPP_TEMPLATE_FOLLOWUP=  (default quote_followup — exact Meta name)
+WHATSAPP_TEMPLATE_INVOICE=   (default invoice_sent — exact Meta name; DOCUMENT header)
 
 Meta (shared by WhatsApp + Facebook)
 META_APP_SECRET=

@@ -23,6 +23,7 @@ jest.mock('../models', () => ({
   Job: { findByPk: jest.fn(), update: jest.fn(), findAll: jest.fn() },
   Customer: { findByPk: jest.fn() },
   Quote: { findByPk: jest.fn() },
+  Lead: { findByPk: jest.fn() },
   JobVariation: { findAll: jest.fn() },
   InvoicePayment: { create: jest.fn(), findAll: jest.fn(), findOne: jest.fn(), update: jest.fn() },
 }));
@@ -38,6 +39,7 @@ jest.mock('../integrations/quickbooks', () => ({
 jest.mock('../customerContacts', () => ({
   loadCustomerWithContacts: jest.fn(),
   applySelectedContacts: jest.fn((c) => c),
+  applyLeadContacts: jest.fn((c) => c),
 }));
 
 const request = require('supertest');
@@ -355,6 +357,7 @@ describe('POST /api/invoices/:id/send (requirement 11.3)', () => {
     getSetting.mockImplementation(async (key) => {
       if (key === 'templates') {
         return {
+          invoice_sent_whatsapp: 'Invoice {ref} for {name}',
           invoice_email_body: 'Invoice {ref} for {name}',
           invoice_email_subject: 'Invoice {ref}',
         };
@@ -422,7 +425,7 @@ describe('POST /api/invoices/:id/send (requirement 11.3)', () => {
     Invoice.findByPk.mockResolvedValue(invoicePdfRow({ status: 'paid' }));
     const res = await request(app).post('/api/invoices/12/send');
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe('This invoice cannot be emailed');
+    expect(res.body.error).toBe('This invoice cannot be sent');
     expect(sendToCustomer).not.toHaveBeenCalled();
   });
 
@@ -456,6 +459,78 @@ describe('POST /api/invoices/:id/send (requirement 11.3)', () => {
     expect(sendToCustomer).toHaveBeenCalled();
     expect(res.body.qbo).toEqual({ simulated: false, error: expect.stringMatching(/Invalid TxnDate/) });
     expect(res.body.qbo.simulated).toBe(false);
+  });
+
+  test('sends WhatsApp with the invoice PDF template header and marks sent after Meta confirms', async () => {
+    const row = invoicePdfRow();
+    Invoice.findByPk.mockResolvedValue(row);
+    contacts.loadCustomerWithContacts.mockResolvedValue({
+      id: 5,
+      name: 'Fiona Whitmore',
+      phone: '07700900100',
+    });
+    sendToCustomer.mockResolvedValue({ simulated: false, status: 'sent', waId: 'wamid.inv' });
+
+    const res = await request(app).post('/api/invoices/12/send').send({ channels: ['whatsapp'] });
+    expect(res.status).toBe(200);
+    expect(sendToCustomer).toHaveBeenCalledWith(
+      5,
+      'whatsapp',
+      expect.any(String),
+      expect.objectContaining({
+        phone: '07700900100',
+        allowTextFallback: false,
+        invoiceId: 12,
+        invoiceRef: 'INV-2026-0010',
+        template: 'invoice_sent',
+        templateHeaderDocument: expect.objectContaining({ filename: 'INV-2026-0010.pdf' }),
+      }),
+    );
+    expect(row.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'sent' }));
+    expect(quickbooks.pushInvoice).toHaveBeenCalled();
+  });
+
+  test('WhatsApp-only send does not require an email address', async () => {
+    const row = invoicePdfRow();
+    Invoice.findByPk.mockResolvedValue(row);
+    contacts.loadCustomerWithContacts.mockResolvedValue({
+      id: 5,
+      name: 'Fiona',
+      phone: '07700900100',
+      email: null,
+    });
+    sendToCustomer.mockResolvedValue({ simulated: false, status: 'sent', waId: 'wamid.inv' });
+
+    const res = await request(app).post('/api/invoices/12/send').send({ channels: ['whatsapp'] });
+    expect(res.status).toBe(200);
+    expect(sendToCustomer).toHaveBeenCalledWith(5, 'whatsapp', expect.any(String), expect.any(Object));
+  });
+
+  test('does not mark sent if WhatsApp is not confirmed', async () => {
+    const row = invoicePdfRow();
+    Invoice.findByPk.mockResolvedValue(row);
+    contacts.loadCustomerWithContacts.mockResolvedValue({
+      id: 5,
+      name: 'Fiona',
+      phone: '07700900100',
+    });
+    sendToCustomer.mockResolvedValue({ simulated: true, status: 'simulated' });
+
+    const res = await request(app).post('/api/invoices/12/send').send({ channels: ['whatsapp'] });
+    expect(res.status).toBe(400);
+    expect(row.update).not.toHaveBeenCalledWith(expect.objectContaining({ status: 'sent' }));
+  });
+
+  test('returns 400 and does not generate a PDF when WhatsApp-only and there is no phone', async () => {
+    const row = invoicePdfRow();
+    Invoice.findByPk.mockResolvedValue(row);
+    contacts.loadCustomerWithContacts.mockResolvedValue({ id: 5, name: 'Fiona', phone: null, email: null });
+
+    const res = await request(app).post('/api/invoices/12/send').send({ channels: ['whatsapp'] });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Customer has no phone number on record');
+    expect(sendToCustomer).not.toHaveBeenCalled();
+    expect(invoicePdf).not.toHaveBeenCalled();
   });
 });
 

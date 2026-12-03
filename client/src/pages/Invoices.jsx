@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Send, PoundSterling, Download, Loader2, Receipt } from 'lucide-react';
+import { PoundSterling, Download, Receipt } from 'lucide-react';
 import { api, money, fmtDate } from '../lib/api';
 import { PageLoading, StatusBadge, EmptyState, useToast, Toast } from '../components/ui.jsx';
 import InvoiceTaxDetail from '../components/InvoiceTaxDetail.jsx';
 import { InvoicePaymentModal } from '../components/InvoicePaymentForm.jsx';
 import { canEmailInvoice, downloadInvoicePdf } from '../lib/invoicePdf';
+import InvoiceSendButtons from '../components/InvoiceSendButtons.jsx';
 import { invoiceSentMessage, isLiveQboId } from '../lib/quickbooks';
 import { canRecordPayment } from '../lib/invoicePayments';
 import { leadPath } from '../lib/customerRoutes.js';
@@ -28,7 +29,7 @@ export default function Invoices() {
   const [data, setData] = useState(null);
   const [ready, setReady] = useState([]);
   const [creatingId, setCreatingId] = useState(null);
-  const [sendingId, setSendingId] = useState(null);
+  const [sending, setSending] = useState(null);
   const [payModal, setPayModal] = useState(null);
   const [openInvoice, setOpenInvoice] = useState(null);
   const [summary, setSummary] = useState(null);
@@ -62,16 +63,17 @@ export default function Invoices() {
     }
   };
 
-  const sendInvoice = async (inv) => {
-    setSendingId(inv.id);
+  const sendInvoice = async (inv, channels) => {
+    const action = channels[0] === 'whatsapp' ? 'whatsapp' : 'email';
+    setSending({ id: inv.id, action });
     try {
-      const result = await api.post(`/invoices/${inv.id}/send`);
+      const result = await api.post(`/invoices/${inv.id}/send`, { channels });
       show(invoiceSentMessage(result));
       load();
     } catch (err) {
       show(err.message, 'error');
     } finally {
-      setSendingId(null);
+      setSending(null);
     }
   };
 
@@ -218,18 +220,15 @@ export default function Invoices() {
                       <Download size={12} /> PDF
                     </button>
                     {canEmailInvoice(inv.status) && (
-                      <button
-                        type="button"
-                        aria-label="Send"
-                        aria-busy={sendingId === inv.id || undefined}
-                        disabled={sendingId === inv.id}
-                        onClick={() => sendInvoice(inv)}
-                        className="btn-secondary !py-1 !px-2 text-xs mr-1 inline-flex items-center gap-1"
-                      >
-                        {sendingId === inv.id
-                          ? <><Loader2 size={12} className="animate-spin" /> Sending…</>
-                          : <><Send size={12} /> Send</>}
-                      </button>
+                      <span className="inline-flex flex-wrap justify-end gap-1 mr-1">
+                        <InvoiceSendButtons
+                          status={inv.status}
+                          canWhatsApp={inv.can_whatsapp !== false}
+                          canEmail={inv.can_email !== false}
+                          sending={sending?.id === inv.id ? sending.action : null}
+                          onSend={(channels) => sendInvoice(inv, channels)}
+                        />
+                      </span>
                     )}
                     {canRecordPayment(inv.status) && (
                       <button type="button" onClick={() => setPayModal(inv)} className="btn-secondary !py-1 !px-2 text-xs">

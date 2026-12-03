@@ -136,6 +136,8 @@ const DEFAULT_SETTINGS = {
     quote_email_subject: 'Your quotation {ref} from Paul Douglas Roofing',
     quote_email_body:
       'Hi {name},\n\nThank you for the opportunity to quote. Please find attached quotation {ref} for {title}, totalling {total} inc. VAT.\n\nThe quote is valid until {valid_until}. If you have any questions or would like to go ahead, just reply to this email or give us a call.\n\nBest regards,\nPaul Douglas Roofing and Building Ltd',
+    invoice_sent_whatsapp:
+      'Hi {name}, please find invoice {ref} from Paul Douglas Roofing attached ({total}, due {due_date}). Any questions, just reply here. Cheers, Paul',
     invoice_email_subject: 'Invoice {ref} from Paul Douglas Roofing',
     invoice_email_body:
       'Hi {name},\n\nPlease find attached invoice {ref} for {title}, totalling {total} inc. VAT, due by {due_date}.\n\nThank you for your business.\n\nPaul Douglas Roofing and Building Ltd',

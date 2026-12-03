@@ -28,6 +28,15 @@ const customerFiles = require('../customerFiles');
 const { DATA_DIR, plain } = require('../db');
 const { normalisePhone } = require('../phone');
 const { safeNotify, notifyOffice } = require('../notifications');
+const {
+  isEditPlaceholder,
+  isReactionPlaceholder,
+  isPlaceholderEditBody,
+  isPlaceholderReactionBody,
+  foldWhatsAppEditPlaceholders,
+  mergeMessageReactions,
+  displayWhatsAppBody,
+} = require('../whatsappInbound');
 
 const STORE_MIME = Object.freeze({
   'image/jpeg': 'jpg',
@@ -111,7 +120,9 @@ function serializeThread(row, extras = {}) {
     customer_id: o.customer_id || null,
     lead_id: o.lead_id || null,
     last_message_at: o.last_message_at,
-    last_preview: o.last_preview,
+    last_preview: (isPlaceholderEditBody(o.last_preview) || isPlaceholderReactionBody(o.last_preview))
+      ? ''
+      : displayWhatsAppBody(o.last_preview, o.last_preview_meta || o.meta),
     unread_count: o.unread_count || 0,
     created_at: o.created_at,
   };
@@ -122,11 +133,139 @@ function serializeMessage(row) {
   return {
     id: o.id,
     direction: o.direction,
-    body: o.body,
+    body: displayWhatsAppBody(o.body, o.meta),
     meta: o.meta && typeof o.meta === 'object' ? o.meta : {},
     status: o.status,
     user_name: o.User?.name || o.user_name || null,
     created_at: o.created_at,
+  };
+}
+
+async function findStoredByWaId(waId) {
+  if (!waId) return { waRow: null, crmRow: null };
+  const waRow = await WhatsAppMessage.findOne({
+    where: { meta: { [Op.contains]: { wa_id: waId } } },
+    order: [['id', 'DESC']],
+  });
+  const crmRow = await Message.findOne({
+    where: {
+      channel: 'whatsapp',
+      [Op.or]: [
+        { meta: { [Op.contains]: { wa_id: waId } } },
+        ...(waRow ? [{ meta: { [Op.contains]: { conversation_message_id: waRow.id } } }] : []),
+      ],
+    },
+    order: [['id', 'DESC']],
+  });
+  return { waRow, crmRow };
+}
+
+/**
+ * Customer edited a WhatsApp message. Update the original bubble in place
+ * (WhatsApp shows "Edited" on the same message, not a new one).
+ */
+async function applyWhatsAppEdit({ name = null, phone = null, originalWaId = null, body = '', inner = null, eventId = null } = {}) {
+  const text = String(body || '').trim();
+  const placeholder = !text || isPlaceholderEditBody(text);
+  const { waRow, crmRow } = await findStoredByWaId(originalWaId);
+
+  if (!waRow) {
+    if (placeholder) {
+      whatsapp.logWhatsApp?.('info', 'edit_skipped', { reason: 'no_original', originalWaId });
+      return { skipped: true };
+    }
+    const mediaRef = inner ? whatsapp.inboundMediaRef(inner) : null;
+    return ingestWhatsAppMessage({
+      name,
+      phone,
+      body: text,
+      meta: {
+        wa_id: originalWaId || eventId || null,
+        type: (inner && inner.type) || 'text',
+        edited: true,
+        edited_at: new Date().toISOString(),
+        ...(mediaRef ? { media_id: mediaRef.id } : {}),
+      },
+    });
+  }
+
+  const nextMeta = {
+    ...(waRow.meta && typeof waRow.meta === 'object' ? waRow.meta : {}),
+    edited: true,
+    edited_at: new Date().toISOString(),
+    ...(eventId ? { edit_wa_id: eventId } : {}),
+  };
+  if (inner && inner.type) nextMeta.type = inner.type;
+  const patch = { meta: nextMeta };
+  if (!placeholder) patch.body = text;
+  if (typeof waRow.update === 'function') await waRow.update(patch);
+  else await WhatsAppMessage.update(patch, { where: { id: waRow.id } });
+
+  if (crmRow) {
+    const crmMeta = {
+      ...(crmRow.meta && typeof crmRow.meta === 'object' ? crmRow.meta : {}),
+      edited: true,
+      edited_at: nextMeta.edited_at,
+    };
+    const crmPatch = { meta: crmMeta };
+    if (!placeholder) crmPatch.body = text;
+    if (typeof crmRow.update === 'function') await crmRow.update(crmPatch);
+    else await Message.update(crmPatch, { where: { id: crmRow.id } });
+  }
+
+  if (!placeholder) {
+    const thread = await WhatsAppThread.findByPk(waRow.thread_id);
+    if (thread) {
+      const last = await WhatsAppMessage.findOne({
+        where: { thread_id: thread.id },
+        order: [['id', 'DESC']],
+      });
+      if (last && last.id === waRow.id) {
+        await thread.update({ last_preview: previewOf(text) });
+      }
+    }
+  }
+
+  return {
+    threadId: waRow.thread_id,
+    messageId: waRow.id,
+    customerMessageId: crmRow ? crmRow.id : null,
+    edited: true,
+  };
+}
+
+/**
+ * Customer reacted to a WhatsApp message. Attach the emoji to the original
+ * bubble (WhatsApp does not add a new "[reaction message]" row).
+ */
+async function applyWhatsAppReaction({ originalWaId = null, emoji = '', eventId = null, from = 'in' } = {}) {
+  const { waRow, crmRow } = await findStoredByWaId(originalWaId);
+  if (!waRow) {
+    whatsapp.logWhatsApp?.('info', 'reaction_skipped', { reason: 'no_original', originalWaId, emoji });
+    return { skipped: true };
+  }
+  const nextMeta = mergeMessageReactions(
+    waRow.meta && typeof waRow.meta === 'object' ? waRow.meta : {},
+    { emoji, from, eventId },
+  );
+  if (typeof waRow.update === 'function') await waRow.update({ meta: nextMeta });
+  else await WhatsAppMessage.update({ meta: nextMeta }, { where: { id: waRow.id } });
+
+  if (crmRow) {
+    const crmMeta = mergeMessageReactions(
+      crmRow.meta && typeof crmRow.meta === 'object' ? crmRow.meta : {},
+      { emoji, from, eventId },
+    );
+    if (typeof crmRow.update === 'function') await crmRow.update({ meta: crmMeta });
+    else await Message.update({ meta: crmMeta }, { where: { id: crmRow.id } });
+  }
+
+  return {
+    threadId: waRow.thread_id,
+    messageId: waRow.id,
+    customerMessageId: crmRow ? crmRow.id : null,
+    reacted: true,
+    emoji,
   };
 }
 
@@ -365,7 +504,7 @@ async function getThread(threadId) {
   const matched = await matchedCustomerName(thread.matched_customer_id || thread.customer_id);
   return {
     thread: serializeThread(thread, { matched_customer_name: matched && matched.name }),
-    messages: messages.map(serializeMessage),
+    messages: foldWhatsAppEditPlaceholders(messages.map(plain)).map(serializeMessage),
   };
 }
 
@@ -395,6 +534,8 @@ async function copyThreadMessagesToCustomer(thread, customerId, leadId) {
   );
   for (const row of rows) {
     if (copiedIds.has(Number(row.id))) continue;
+    const copied = plain(row);
+    if (isEditPlaceholder(copied) || isReactionPlaceholder(copied)) continue;
     const meta = row.meta && typeof row.meta === 'object' ? { ...row.meta } : {};
     if (meta.stored_name && !meta.file_id) {
       const disk = path.join(DATA_DIR, 'files', meta.stored_name);
@@ -520,6 +661,8 @@ module.exports = {
   INBOX_CHANNELS,
   ingestChannelMessage,
   ingestWhatsAppMessage,
+  applyWhatsAppEdit,
+  applyWhatsAppReaction,
   attachInboundMedia,
   listThreads,
   getThread,

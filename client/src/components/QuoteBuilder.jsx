@@ -157,6 +157,11 @@ export default function QuoteBuilder({ open, onClose, customerId, customer, lead
       qty: coerceDecimal(it.qty),
       unit_price: coerceDecimal(it.unit_price),
     })),
+    payment_schedule: (form.payment_schedule || []).map((st) => ({
+      label: st.label,
+      percent: st.percent === '' || st.percent == null ? '' : Number(st.percent),
+      trigger: st.trigger,
+    })),
   });
 
   const setLineDescription = (i, description) => {

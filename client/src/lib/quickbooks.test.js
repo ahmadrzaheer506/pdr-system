@@ -7,6 +7,7 @@ describe('QuickBooks client helpers', () => {
     expect(invoiceSentMessage({ qbo: { qboId: '88', simulated: false } })).toMatch(/pushed to QuickBooks/i);
     expect(invoiceSentMessage({ qbo: { simulated: false, error: 'Invalid TxnDate' } })).toMatch(/did not create the invoice/i);
     expect(invoiceSentMessage({ qbo: { simulated: false, error: 'Invalid TxnDate' } })).not.toMatch(/not connected/i);
+    expect(invoiceSentMessage({ whatsapp: { waId: 'wamid.1' }, qbo: { simulated: true } })).toMatch(/whatsapp/i);
   });
 
   it('treats SIM ids as not live', () => {
