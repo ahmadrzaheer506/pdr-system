@@ -93,6 +93,8 @@ export default function WhatsAppInbox() {
   const [busy, setBusy] = useState('');
   const [convertOpen, setConvertOpen] = useState(false);
   const endRef = useRef(null);
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
 
   const loadList = useCallback(async (tab = status) => {
     const data = await api.get(`/messages/threads?status=${tab}&channel=${channel}`);
@@ -111,13 +113,25 @@ export default function WhatsAppInbox() {
     setDetailLoading(true);
     try {
       const data = await api.get(`/messages/threads/${id}`);
+      const openedId = Number(data.thread?.id) || id;
+      const nextUnread = Number(data.thread?.unread_count) || 0;
+      setList((prev) => ({
+        ...prev,
+        threads: prev.threads.map((item) => (
+          Number(item.id) === openedId && item.unread_count !== nextUnread
+            ? { ...item, unread_count: nextUnread }
+            : item
+        )),
+      }));
+      if (selectedIdRef.current !== id) return;
       setDetail(data);
       setError('');
     } catch (err) {
+      if (selectedIdRef.current !== id) return;
       setDetail(null);
       setError(err.message || 'Could not open this chat');
     } finally {
-      setDetailLoading(false);
+      if (selectedIdRef.current === id) setDetailLoading(false);
     }
   }, []);
 

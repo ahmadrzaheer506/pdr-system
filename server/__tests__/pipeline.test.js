@@ -6,7 +6,7 @@ jest.mock('../models', () => ({
 }));
 
 const { Customer, Lead, Activity, StageHistory } = require('../models');
-const { STAGES, STAGE_LABELS, setStage, sumPipelineBoardTotals, canPromoteToScheduled } = require('../services/pipeline');
+const { STAGES, STAGE_LABELS, setStage, syncStageForCreatedJob, sumPipelineBoardTotals, canPromoteToScheduled } = require('../services/pipeline');
 
 describe('pipeline stages (requirement 4.1)', () => {
   test('keeps all current columns including Paid as the last stage', () => {
@@ -119,5 +119,90 @@ describe('setStage (requirement 4.2)', () => {
     expect(second.status).toBe('CONVERTED');
     expect(second.save).toHaveBeenCalled();
     expect(first.stage).toBe('LOST');
+  });
+});
+
+describe('syncStageForCreatedJob', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    Customer.findByPk.mockResolvedValue({ id: 9, stage: 'WON', save: jest.fn() });
+    Lead.findAll.mockResolvedValue([]);
+  });
+
+  test('moves a won lead to Unscheduled when a pending job is created', async () => {
+    const lead = { id: 41, customer_id: 9, stage: 'WON', status: 'CONVERTED', save: jest.fn() };
+    Lead.findOne.mockResolvedValue(lead);
+    const stage = await syncStageForCreatedJob({
+      customer_id: 9,
+      lead_id: 41,
+      title: 'Re-roof',
+      status: 'PENDING',
+    }, 1);
+    expect(stage).toBe('UNSCHEDULED');
+    expect(lead.stage).toBe('UNSCHEDULED');
+    expect(StageHistory.create).toHaveBeenCalledWith(expect.objectContaining({
+      to_stage: 'UNSCHEDULED',
+      lead_id: 41,
+    }));
+  });
+
+  test('does not pull a scheduled or later lead back to Unscheduled', async () => {
+    Lead.findOne.mockResolvedValue({
+      id: 41, customer_id: 9, stage: 'IN_PROGRESS', save: jest.fn(),
+    });
+    const stage = await syncStageForCreatedJob({
+      customer_id: 9,
+      lead_id: 41,
+      title: 'Re-roof',
+      status: 'PENDING',
+    }, 1);
+    expect(stage).toBe('IN_PROGRESS');
+    expect(StageHistory.create).not.toHaveBeenCalled();
+  });
+
+  test('does not reshuffle a lead that is already Unscheduled', async () => {
+    const lead = { id: 41, customer_id: 9, stage: 'UNSCHEDULED', save: jest.fn() };
+    Lead.findOne.mockResolvedValue(lead);
+    Lead.update.mockResolvedValue([1]);
+    const stage = await syncStageForCreatedJob({
+      customer_id: 9,
+      lead_id: 41,
+      title: 'Extra work',
+      status: 'PENDING',
+    }, 1);
+    expect(stage).toBe('UNSCHEDULED');
+    expect(lead.save).not.toHaveBeenCalled();
+    expect(StageHistory.create).not.toHaveBeenCalled();
+    expect(Lead.update).not.toHaveBeenCalled();
+  });
+
+  test('falls back to the latest lead when the job lead is missing', async () => {
+    const latest = { id: 41, customer_id: 9, stage: 'WON', status: 'CONVERTED', save: jest.fn() };
+    Lead.findOne.mockImplementation(async ({ where }) => {
+      if (where && where.id === 99) return null;
+      return latest;
+    });
+    const stage = await syncStageForCreatedJob({
+      customer_id: 9,
+      lead_id: 99,
+      title: 'Re-roof',
+      status: 'PENDING',
+    }, 1);
+    expect(stage).toBe('UNSCHEDULED');
+    expect(latest.stage).toBe('UNSCHEDULED');
+  });
+
+  test('moves to Scheduled when the new job already has dates', async () => {
+    const lead = { id: 41, customer_id: 9, stage: 'WON', status: 'CONVERTED', save: jest.fn() };
+    Lead.findOne.mockResolvedValue(lead);
+    const stage = await syncStageForCreatedJob({
+      customer_id: 9,
+      lead_id: 41,
+      title: 'Re-roof',
+      status: 'SCHEDULED',
+      start_date: '2026-12-08',
+    }, 1);
+    expect(stage).toBe('SCHEDULED');
+    expect(lead.stage).toBe('SCHEDULED');
   });
 });

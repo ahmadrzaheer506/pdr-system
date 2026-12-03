@@ -4,7 +4,7 @@ const { Job, Customer, Lead, Quote, User, JobMessage, AiProposal, Invoice } = re
 const { sequelize, todayStr, plain } = require('../db');
 const { requireAuth, requireOffice, asyncHandler } = require('../auth');
 const { parseCreatedRange } = require('../customerSearch');
-const { setStage, logActivity, resolveLeadForCustomer, canPromoteToScheduled } = require('../services/pipeline');
+const { setStage, logActivity, resolveLeadForCustomer, canPromoteToScheduled, syncStageForCreatedJob } = require('../services/pipeline');
 const { JOB_STATUSES, canAdvanceJobStatus, canUnscheduleJob, parseJobPriority } = require('../jobStatus');
 const skillsLib = require('../skills');
 const jobKit = require('../jobKit');
@@ -172,6 +172,17 @@ router.post('/', asyncHandler(async (req, res) => {
     email_id: picked.email_id,
   });
   await logActivity(customer_id, req.user.id, 'job_created', `Job "${title}" created`, 'job', created.id);
+  try {
+    await syncStageForCreatedJob({
+      customer_id,
+      lead_id: lead?.id || created.lead_id || null,
+      title,
+      status: start_date ? 'SCHEDULED' : 'PENDING',
+      start_date: start_date || null,
+    }, req.user.id);
+  } catch (err) {
+    console.error('[jobs] could not move lead after creating job', created.id, err.message);
+  }
   await geocode.ensureJobSitePoint(created, { refresh: true });
   await calendarSync.syncJob(created.id);
   res.json({ id: created.id });

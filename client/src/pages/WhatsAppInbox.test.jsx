@@ -97,6 +97,32 @@ describe('WhatsApp inbox', () => {
     expect(screen.queryByRole('button', { name: /not a lead/i })).not.toBeInTheDocument();
   });
 
+  it('clears the unread badge when a chat is opened', async () => {
+    const user = userEvent.setup();
+    api.get.mockImplementation(async (path) => {
+      if (path.startsWith('/messages/threads?')) {
+        return { threads: [THREAD], counts: { pending: 1, converted: 0, ignored: 0 } };
+      }
+      if (path === '/messages/threads/8') {
+        return {
+          thread: { ...THREAD, unread_count: 0 },
+          messages: [{
+            id: 1, direction: 'in', body: 'Hey Paul, it’s Luigi', meta: { type: 'text' },
+            status: 'received', created_at: '2026-12-01T18:13:00Z',
+          }],
+        };
+      }
+      return {};
+    });
+    renderInbox();
+    expect(await screen.findByText('1 new')).toBeInTheDocument();
+    await user.click(screen.getByText('Luigi'));
+    expect(await screen.findByRole('button', { name: /convert to lead/i })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText('1 new', { hidden: true })).not.toBeInTheDocument();
+    });
+  });
+
   it('asks before converting a chat to a lead', async () => {
     const assign = vi.fn();
     vi.stubGlobal('location', { assign });

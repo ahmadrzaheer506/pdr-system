@@ -502,8 +502,10 @@ async function getThread(threadId) {
   });
   if (thread.unread_count) await thread.update({ unread_count: 0 });
   const matched = await matchedCustomerName(thread.matched_customer_id || thread.customer_id);
+  const serialized = serializeThread(thread, { matched_customer_name: matched && matched.name });
+  serialized.unread_count = 0;
   return {
-    thread: serializeThread(thread, { matched_customer_name: matched && matched.name }),
+    thread: serialized,
     messages: foldWhatsAppEditPlaceholders(messages.map(plain)).map(serializeMessage),
   };
 }

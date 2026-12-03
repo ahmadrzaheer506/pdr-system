@@ -58,7 +58,12 @@ jest.mock('../catalogue', () => ({
   }]),
 }));
 
-jest.mock('../services/pipeline', () => ({ setStage: jest.fn(), logActivity: jest.fn(), resolveLeadForCustomer: jest.fn(async () => null) }));
+jest.mock('../services/pipeline', () => ({
+  setStage: jest.fn(),
+  logActivity: jest.fn(),
+  resolveLeadForCustomer: jest.fn(async () => null),
+  syncStageForCreatedJob: jest.fn(),
+}));
 jest.mock('../services/messenger', () => ({ sendToCustomer: jest.fn() }));
 jest.mock('../services/followups', () => ({
   scheduleForQuote: jest.fn(),
@@ -569,6 +574,12 @@ describe('quote revisions and extras on accept (requirement 6.5)', () => {
       detail: 'Dave accepted quote Q-2026-0020. Job needs lads and dates.',
     }));
     expect(JSON.stringify(ensureTask.mock.calls)).not.toMatch(/£|1840|1200/);
+    const { syncStageForCreatedJob } = require('../services/pipeline');
+    expect(syncStageForCreatedJob).toHaveBeenCalledWith(expect.objectContaining({
+      customer_id: 9,
+      status: 'PENDING',
+      title: 'Re-roof',
+    }), 1);
   });
 
   test('accepting without create_job marks won and does not create a job', async () => {
@@ -664,8 +675,12 @@ describe('quote revisions and extras on accept (requirement 6.5)', () => {
     expect(res.body.job_id).toBe(88);
     expect(Job.create).toHaveBeenCalledTimes(1);
     expect(quoteRow.update).not.toHaveBeenCalled();
-    const { setStage } = require('../services/pipeline');
+    const { setStage, syncStageForCreatedJob } = require('../services/pipeline');
     expect(setStage).not.toHaveBeenCalled();
+    expect(syncStageForCreatedJob).toHaveBeenCalledWith(expect.objectContaining({
+      customer_id: 9,
+      status: 'PENDING',
+    }), 1);
   });
 
   test('a second accept returns the existing job and does not create another (requirement 7.1)', async () => {
