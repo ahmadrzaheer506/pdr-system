@@ -857,6 +857,19 @@ describe('WhatsApp inbox migration', () => {
   });
 });
 
+describe('Job Chat notification kind migration', () => {
+  test('widens notifications_kind_check to include job_chat', async () => {
+    const rawSql = [];
+    const queryInterface = {
+      sequelize: { query: async (sql) => { rawSql.push(sql); } },
+    };
+    const migration = require('../migrations/20261204120000-notification-job-chat');
+    await migration.up(queryInterface);
+    expect(rawSql.some((s) => /DROP CONSTRAINT IF EXISTS notifications_kind_check/.test(s))).toBe(true);
+    expect(rawSql.some((s) => /job_chat/.test(s) && /notifications_kind_check/.test(s))).toBe(true);
+  });
+});
+
 describe('Team Chat notification kind migration', () => {
   test('widens notifications_kind_check to include team_chat', async () => {
     const rawSql = [];

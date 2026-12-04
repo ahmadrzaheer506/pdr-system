@@ -54,7 +54,7 @@ jest.mock('../models', () => ({
   },
   JobFile: { findAll: jest.fn().mockResolvedValue([]), findOne: jest.fn(), create: jest.fn() },
   JobVariation: { findAll: jest.fn().mockResolvedValue([]), findOne: jest.fn(), create: jest.fn(), max: jest.fn() },
-  Notification: { bulkCreate: jest.fn().mockResolvedValue([]) },
+  Notification: { bulkCreate: jest.fn().mockResolvedValue([]), update: jest.fn().mockResolvedValue([0]) },
   Invoice: { findOne: jest.fn().mockResolvedValue(null) },
   AiProposal: {},
   Skill: {
@@ -198,6 +198,40 @@ describe('POST /api/jobs', () => {
       status: 'PENDING',
     }), 1);
     expect(logActivity).toHaveBeenCalledWith(9, 1, 'job_created', expect.stringMatching(/Re-roof/), 'job', 4);
+  });
+});
+
+describe('GET /api/jobs/:id/messages', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  test('returns Job Chat without the rest of the job card', async () => {
+    const { JobMessage } = require('../models');
+    Job.findByPk.mockResolvedValue({ id: 4 });
+    JobMessage.findAll.mockResolvedValue([
+      { toJSON: () => ({ id: 11, body: 'On site', User: { name: 'Jamie', color: '#16a34a' } }) },
+    ]);
+    const res = await request(app).get('/api/jobs/4/messages');
+    expect(res.status).toBe(200);
+    expect(res.body.messages).toEqual([
+      expect.objectContaining({ id: 11, body: 'On site', user_name: 'Jamie' }),
+    ]);
+    expect(res.body.job).toBeUndefined();
+    const { Notification } = require('../models');
+    expect(Notification.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/jobs/:id/messages', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  test('stores a Job Chat message without failing when nobody is opted in', async () => {
+    const { JobMessage } = require('../models');
+    Job.findByPk.mockResolvedValue({ id: 4, title: 'Re-roof' });
+    JobMessage.create.mockResolvedValue({ id: 91 });
+    const res = await request(app).post('/api/jobs/4/messages').send({ body: 'On site now' });
+    expect(res.status).toBe(200);
+    expect(res.body.id).toBe(91);
+    expect(JobMessage.create).toHaveBeenCalledWith({ job_id: 4, user_id: 1, body: 'On site now' });
   });
 });
 

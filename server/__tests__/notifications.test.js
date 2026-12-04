@@ -1,6 +1,7 @@
 jest.mock('../models', () => ({
-  Notification: { bulkCreate: jest.fn(), findOne: jest.fn() },
+  Notification: { bulkCreate: jest.fn(), findOne: jest.fn(), update: jest.fn() },
   User: { findAll: jest.fn() },
+  JobDayAssignment: { findAll: jest.fn() },
 }));
 jest.mock('../db', () => ({
   todayStr: () => '2026-09-26',
@@ -10,10 +11,11 @@ jest.mock('../integrations/email', () => ({
   send: jest.fn(async () => ({ simulated: true })),
 }));
 
-const { Notification, User } = require('../models');
+const { Notification, User, JobDayAssignment } = require('../models');
 const email = require('../integrations/email');
 const {
-  hrefFor, titleFor, createNotifications, notifyOffice, KIND_TITLES, serialize,
+  hrefFor, titleFor, createNotifications, notifyOffice, notifyJobChatMessage, markJobChatRead,
+  KIND_TITLES, serialize,
 } = require('../notifications');
 
 function staff(id, prefs) {
@@ -36,11 +38,12 @@ describe('notifications helper (requirement 13.1 / 13.2)', () => {
 
   test('titles exist for every critical kind', () => {
     expect(titleFor('whatsapp_message')).toBe('New message');
+    expect(titleFor('job_chat')).toBe('Job Chat');
     expect(titleFor('new_enquiry')).toBe('New enquiry');
     expect(titleFor('holiday_approved')).toBe('Holiday approved');
     expect(Object.keys(KIND_TITLES).sort()).toEqual([
       'crew_added', 'crew_removed', 'holiday_approved', 'holiday_declined',
-      'holiday_submitted', 'invoice_overdue', 'new_enquiry', 'quote_accepted',
+      'holiday_submitted', 'invoice_overdue', 'job_chat', 'new_enquiry', 'quote_accepted',
       'task_reminder', 'team_chat', 'visit_booked', 'whatsapp_message',
     ].sort());
   });
@@ -64,6 +67,8 @@ describe('notifications helper (requirement 13.1 / 13.2)', () => {
       .toBe('/leads/9');
     expect(hrefFor({ kind: 'team_chat' }, 'STAFF')).toBe('/staff/chat');
     expect(hrefFor({ kind: 'team_chat' }, 'OFFICE')).toBe('/chat');
+    expect(hrefFor({ kind: 'job_chat', job_id: 8 }, 'OFFICE')).toBe('/jobs?job=8&chat=1');
+    expect(hrefFor({ kind: 'job_chat', job_id: 8 }, 'STAFF')).toBe('/staff/jobs/8#job-chat');
   });
 
   test('staff notification messages never include currency amounts', () => {
@@ -154,5 +159,47 @@ describe('notifications helper (requirement 13.1 / 13.2)', () => {
     expect(Notification.bulkCreate).toHaveBeenCalledWith([
       expect.objectContaining({ user_id: 2, kind: 'new_enquiry', entity_id: 40 }),
     ], expect.anything());
+  });
+
+  test('job chat notifies office and assigned crew, not the sender', async () => {
+    JobDayAssignment.findAll.mockResolvedValue([{ user_id: 4 }, { user_id: 5 }, { user_id: 4 }]);
+    User.findAll.mockImplementation(async (opts) => {
+      const attrs = opts?.attributes || [];
+      if (attrs.length === 1 && attrs[0] === 'id') {
+        return [{ id: 1 }, { id: 2 }];
+      }
+      return [
+        { id: 1, role: 'ADMIN', notification_prefs: { in_app: {} } },
+        { id: 2, role: 'OFFICE', notification_prefs: { in_app: {} } },
+        { id: 5, role: 'STAFF', notification_prefs: { in_app: {} } },
+      ];
+    });
+    await notifyJobChatMessage({
+      job: { id: 8, title: 'Re-roof' },
+      messageId: 91,
+      body: 'Tiles are on site',
+      senderName: 'Jamie Fisher',
+      excludeId: 4,
+    });
+    const rows = Notification.bulkCreate.mock.calls[0][0];
+    expect(rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        user_id: 1, kind: 'job_chat', job_id: 8, entity_id: 91,
+        message: 'Jamie on Re-roof: Tiles are on site',
+      }),
+      expect.objectContaining({ user_id: 2, kind: 'job_chat' }),
+      expect.objectContaining({ user_id: 5, kind: 'job_chat' }),
+    ]));
+    expect(rows.every((row) => row.user_id !== 4)).toBe(true);
+  });
+
+  test('markJobChatRead only updates unread Job Chat rows for that job', async () => {
+    Notification.update.mockResolvedValue([2]);
+    const n = await markJobChatRead(1, 8);
+    expect(n).toBe(2);
+    expect(Notification.update).toHaveBeenCalledWith(
+      { read_at: expect.any(Date) },
+      { where: { user_id: 1, kind: 'job_chat', job_id: 8, read_at: null } },
+    );
   });
 });

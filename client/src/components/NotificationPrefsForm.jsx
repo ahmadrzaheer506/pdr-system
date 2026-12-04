@@ -19,6 +19,7 @@ const KIND_META = {
   crew_removed: { hint: 'When you are taken off a job.', Icon: UserMinus },
   team_chat: { hint: 'When someone posts in Team Chat. On by default so the crew does not miss messages.', Icon: MessageCircle },
   whatsapp_message: { hint: 'When a WhatsApp, Facebook or SMS chat arrives. On by default. Convert to a lead only if it is a roofing enquiry.', Icon: MessageCircle },
+  job_chat: { hint: 'When someone posts in Job Chat. On by default so office and the assigned lads do not miss it.', Icon: MessageCircle },
 };
 
 function PrefToggle({ checked, onChange, label, caption, compact }) {

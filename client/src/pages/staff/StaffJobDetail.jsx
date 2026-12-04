@@ -6,6 +6,7 @@ import { PageLoading, LoadError, PriorityBadge, useToast, Toast } from '../../co
 import ClockWidget from '../../components/ClockWidget.jsx';
 import JobKit from '../../components/JobKit.jsx';
 import JobFiles from '../../components/JobFiles.jsx';
+import { useLiveJobMessages } from '../../lib/jobChatLive.js';
 
 export default function StaffJobDetail() {
   const { id } = useParams();
@@ -15,6 +16,7 @@ export default function StaffJobDetail() {
   const [messages, setMessages] = useState([]);
   const [msg, setMsg] = useState('');
   const { toast, show } = useToast();
+  useLiveJobMessages(id, id ? `/staff/jobs/${id}/messages` : null, setMessages);
 
   const load = () => api.get(`/staff/jobs/${id}`).then((d) => {
     setLoadError('');
@@ -38,6 +40,15 @@ export default function StaffJobDetail() {
     });
     return () => { cancelled = true; };
   }, [id, show]);
+
+  useEffect(() => {
+    if (!job || typeof window === 'undefined') return undefined;
+    if (window.location.hash !== '#job-chat') return undefined;
+    const timer = window.setTimeout(() => {
+      document.getElementById('job-chat')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [job]);
 
   const send = async () => {
     if (!msg.trim()) return;
@@ -103,7 +114,7 @@ export default function StaffJobDetail() {
         />
       </div>
 
-      <div className="card p-4">
+      <div id="job-chat" className="card p-4">
         <h3 className="font-semibold text-slate-800 mb-3 flex items-center gap-1.5"><MessageSquare size={15} /> Job chat</h3>
         <div className="space-y-2 max-h-64 overflow-y-auto mb-3">
           {messages.length === 0 && <p className="text-sm text-slate-400">No messages yet.</p>}

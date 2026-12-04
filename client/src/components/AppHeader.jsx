@@ -4,6 +4,7 @@ import { Bell, BellOff, CheckCheck, KeyRound, LogOut, Menu, Trash2, User, X } fr
 import { useAuth } from '../lib/auth.jsx';
 import { api } from '../lib/api';
 import { formatNotificationTime, unreadBadgeLabel } from '../lib/notifications.js';
+import { emitJobChatRefresh } from '../lib/jobChatLive.js';
 import { Avatar, Modal, avatarUrl } from './ui.jsx';
 import BrandLogo from './BrandLogo.jsx';
 
@@ -39,8 +40,10 @@ export default function AppHeader({
 
   const loadNotifications = useCallback(() => {
     api.get('/notifications').then((d) => {
-      setItems(Array.isArray(d.notifications) ? d.notifications : []);
+      const notes = Array.isArray(d.notifications) ? d.notifications : [];
+      setItems(notes);
       setUnreadCount(Number(d.unread) || 0);
+      emitJobChatRefresh(notes);
     }).catch(() => {});
   }, []);
 
@@ -148,7 +151,7 @@ export default function AppHeader({
           >
             <Bell size={22} className="transition-transform group-hover:scale-110" strokeWidth={2} />
             {unreadCount > 0 && (
-              <span className="absolute right-0.5 top-0.5 flex h-5 min-w-[1.25rem] animate-pulse items-center justify-center rounded-full bg-gradient-to-br from-brand-500 to-brand-600 px-1 text-[10px] font-bold text-white shadow-lg shadow-brand-500/30 ring-2 ring-white">
+              <span className="absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand-500 px-1 text-[10px] font-semibold leading-none text-white ring-[2px] ring-white">
                 {unreadBadgeLabel(unreadCount)}
               </span>
             )}

@@ -6,7 +6,7 @@
  * Office events stay in-app. Unread badge is the 13.1 count (no extra endpoint).
  */
 const { Op } = require('sequelize');
-const { Notification, User } = require('./models');
+const { Notification, User, JobDayAssignment } = require('./models');
 const { todayStr } = require('./db');
 const { ROLES } = require('./roles');
 const email = require('./integrations/email');
@@ -26,6 +26,7 @@ const KINDS = Object.freeze([
   'holiday_declined',
   'team_chat',
   'whatsapp_message',
+  'job_chat',
 ]);
 
 const KIND_TITLES = Object.freeze({
@@ -41,6 +42,7 @@ const KIND_TITLES = Object.freeze({
   holiday_declined: 'Holiday declined',
   team_chat: 'Team Chat',
   whatsapp_message: 'New message',
+  job_chat: 'Job Chat',
 });
 
 function titleFor(kind) {
@@ -94,6 +96,9 @@ function hrefFor(row, role) {
       return '/staff/holidays';
     case 'team_chat':
       return staff ? '/staff/chat' : '/chat';
+    case 'job_chat':
+      if (!row.job_id) return staff ? '/staff' : '/jobs';
+      return staff ? `/staff/jobs/${row.job_id}#job-chat` : `/jobs?job=${row.job_id}&chat=1`;
     default:
       return null;
   }
@@ -219,6 +224,61 @@ async function safeNotify(work) {
   }
 }
 
+function chatPreview(body) {
+  const text = String(body || '').trim();
+  if (!text) return '';
+  return text.length > 140 ? `${text.slice(0, 137)}...` : text;
+}
+
+/**
+ * Office always hears Job Chat from the lads. Assigned crew hear office
+ * (and each other). The sender is never notified of their own message.
+ */
+async function notifyJobChatMessage({ job, messageId, body, senderName, excludeId }) {
+  if (!job || !job.id) return [];
+  const preview = chatPreview(body);
+  if (!preview) return [];
+  const who = String(senderName || 'Someone').split(' ')[0];
+  const jobTitle = job.title || 'a job';
+  const fields = {
+    kind: 'job_chat',
+    message: `${who} on ${jobTitle}: ${preview}`,
+    job_id: job.id,
+    entity_type: 'job_message',
+    entity_id: messageId || null,
+  };
+  const officeIds = await officeUserIds({ excludeId });
+  let crewIds = [];
+  try {
+    const slots = await JobDayAssignment.findAll({
+      where: { job_id: job.id },
+      attributes: ['user_id'],
+    });
+    crewIds = [...new Set(
+      slots.map((row) => Number(row.user_id)).filter((id) => Number.isInteger(id) && id > 0 && id !== excludeId),
+    )];
+  } catch (err) {
+    console.error('[notify] job chat crew lookup failed', err.message);
+  }
+  return notifyUsers([...new Set([...officeIds, ...crewIds])], fields);
+}
+
+async function markJobChatRead(userId, jobId) {
+  const uid = Number(userId);
+  const jid = Number(jobId);
+  if (!Number.isInteger(uid) || uid <= 0 || !Number.isInteger(jid) || jid <= 0) return 0;
+  try {
+    const [n] = await Notification.update(
+      { read_at: new Date() },
+      { where: { user_id: uid, kind: 'job_chat', job_id: jid, read_at: null } },
+    );
+    return n || 0;
+  } catch (err) {
+    console.error('[notify] mark job chat read', err.message);
+    return 0;
+  }
+}
+
 module.exports = {
   KINDS,
   KIND_TITLES,
@@ -231,4 +291,6 @@ module.exports = {
   notifyUsers,
   notifyOffice,
   safeNotify,
+  notifyJobChatMessage,
+  markJobChatRead,
 };

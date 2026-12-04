@@ -105,4 +105,13 @@ describe('office Jobs list', () => {
     await user.click(await screen.findByRole('button', { name: 'Re-roof front slope' }));
     expect(await screen.findByRole('dialog')).toHaveTextContent('Job 4');
   });
+
+  it('opens Job Chat from a notification deep link', async () => {
+    render(
+      <MemoryRouter initialEntries={['/jobs?job=4&chat=1']}>
+        <Jobs />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Job 4');
+  });
 });

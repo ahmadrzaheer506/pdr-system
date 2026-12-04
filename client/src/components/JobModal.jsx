@@ -21,10 +21,11 @@ import CrewChips, { CrewFitNotes, CrewConflictNotes } from './CrewChips.jsx';
 import CrewConflictModal from './CrewConflictModal.jsx';
 import StageGateModal from './StageGateModal.jsx';
 import { gateFromError, runStageGateAction } from '../lib/stageGate';
+import { useLiveJobMessages } from '../lib/jobChatLive.js';
 
-function Panel({ icon: Icon, title, hint, actions, children, className = '' }) {
+function Panel({ icon: Icon, title, hint, actions, children, className = '', id, sectionRef }) {
   return (
-    <section className={`flex flex-col rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${className}`}>
+    <section ref={sectionRef} id={id} className={`flex flex-col rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${className}`}>
       {title ? (
         <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
@@ -255,7 +256,7 @@ function JobInvoiceCard({ invoiceId, invoiceRef, saving, onCreate }) {
   );
 }
 
-export default function JobModal({ jobId, crewDate, onClose, onChanged, staff = [], jobs = [], holidays: holidayRows = [], from = 'schedule' }) {
+export default function JobModal({ jobId, crewDate, onClose, onChanged, staff = [], jobs = [], holidays: holidayRows = [], from = 'schedule', focusChat = false }) {
   const [job, setJob] = useState(null);
   const [messages, setMessages] = useState([]);
   const [crew, setCrew] = useState([]);
@@ -284,8 +285,10 @@ export default function JobModal({ jobId, crewDate, onClose, onChanged, staff = 
   const [savingPriority, setSavingPriority] = useState(false);
   const [editingPriority, setEditingPriority] = useState(false);
   const crewPanelRef = useRef(null);
+  const chatPanelRef = useRef(null);
   const crewDateRef = useRef(crewDate);
   crewDateRef.current = crewDate;
+  useLiveJobMessages(jobId, jobId ? `/jobs/${jobId}/messages` : null, setMessages);
 
   const load = () => api.get(`/jobs/${jobId}`).then((d) => {
     setJob(d.job);
@@ -308,6 +311,15 @@ export default function JobModal({ jobId, crewDate, onClose, onChanged, staff = 
     });
   }).catch((err) => setError(err.message));
   useEffect(() => { if (jobId) { setCrewWarnings([]); setInvoiceNote(''); setEditingPriority(false); load(); } }, [jobId]);
+  useEffect(() => {
+    if (!focusChat || !job) return undefined;
+    const node = chatPanelRef.current;
+    if (!node) return undefined;
+    const timer = window.setTimeout(() => {
+      node.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [focusChat, job?.id]);
   useEffect(() => {
     const preferred = parseIsoDate(crewDate);
     if (!preferred || !job) return;
@@ -885,7 +897,7 @@ export default function JobModal({ jobId, crewDate, onClose, onChanged, staff = 
             </Panel>
           </div>
 
-          <Panel icon={MessageSquare} title="Job chat">
+          <Panel icon={MessageSquare} title="Job chat" id="job-chat" sectionRef={chatPanelRef}>
             <div className="mb-3 max-h-44 space-y-2 overflow-y-auto">
               {messages.length === 0 && <p className="text-xs text-slate-400">No messages yet.</p>}
               {messages.map((m) => (

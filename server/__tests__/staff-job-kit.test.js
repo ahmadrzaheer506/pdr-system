@@ -25,6 +25,7 @@ jest.mock('../models', () => ({
   JobMaterialLine: { findAll: jest.fn(), findOne: jest.fn(), create: jest.fn(), max: jest.fn() },
   JobChecklistItem: { findAll: jest.fn(), findOne: jest.fn(), create: jest.fn(), max: jest.fn() },
   JobFile: { findAll: jest.fn().mockResolvedValue([]), findOne: jest.fn(), create: jest.fn() },
+  Notification: { bulkCreate: jest.fn().mockResolvedValue([]), update: jest.fn().mockResolvedValue([0]) },
 }));
 
 const request = require('supertest');
@@ -36,6 +37,29 @@ const app = express();
 app.use(express.json());
 app.use('/api/staff', staff);
 app.use((err, req, res, next) => { res.status(500).json({ error: err.message }); });
+
+describe('GET /api/staff/jobs/:id/messages', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  test('assigned staff can poll Job Chat', async () => {
+    const { JobMessage } = require('../models');
+    Job.findByPk.mockResolvedValue({ id: 8 });
+    JobDayAssignment.findOne.mockResolvedValue({ job_id: 8, user_id: 3 });
+    JobMessage.findAll.mockResolvedValue([
+      { toJSON: () => ({ id: 11, body: 'On site', created_at: '2026-09-24', User: { name: 'Paul' } }) },
+    ]);
+    const res = await request(app).get('/api/staff/jobs/8/messages');
+    expect(res.status).toBe(200);
+    expect(res.body.messages[0]).toMatchObject({ id: 11, body: 'On site', user_name: 'Paul' });
+  });
+
+  test('unassigned staff cannot poll Job Chat', async () => {
+    Job.findByPk.mockResolvedValue({ id: 8 });
+    JobDayAssignment.findOne.mockResolvedValue(null);
+    const res = await request(app).get('/api/staff/jobs/8/messages');
+    expect(res.status).toBe(403);
+  });
+});
 
 describe('staff job kit (requirement 7.3)', () => {
   beforeEach(() => jest.clearAllMocks());

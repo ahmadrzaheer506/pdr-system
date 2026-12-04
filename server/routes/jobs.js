@@ -13,6 +13,7 @@ const jobVariations = require('../jobVariations');
 const jobDays = require('../jobDays');
 const crewAvailability = require('../crewAvailability');
 const crewNotifications = require('../crewNotifications');
+const { safeNotify, notifyJobChatMessage } = require('../notifications');
 const { buildContext, validateProposal, proposalConflicts } = require('../services/schedulerEngine');
 const ai = require('../integrations/ai');
 const contacts = require('../customerContacts');
@@ -542,12 +543,36 @@ router.put('/:id/assignments', asyncHandler(async (req, res) => {
   return jobDays.sendResult(res, result);
 }));
 
+router.get('/:id/messages', asyncHandler(async (req, res) => {
+  const jb = await Job.findByPk(req.params.id, { attributes: ['id'] });
+  if (!jb) return res.status(404).json({ error: 'Job not found' });
+  const messages = (await JobMessage.findAll({
+    where: { job_id: jb.id },
+    include: [{ model: User, attributes: ['name', 'color'] }],
+    order: [['created_at', 'ASC']],
+  })).map((m) => {
+    const o = plain(m);
+    o.user_name = o.User?.name;
+    o.color = o.User?.color;
+    delete o.User;
+    return o;
+  });
+  res.json({ messages });
+}));
+
 router.post('/:id/messages', asyncHandler(async (req, res) => {
   const jb = await Job.findByPk(req.params.id);
   if (!jb) return res.status(404).json({ error: 'Job not found' });
   const { body } = req.body || {};
   if (!body) return res.status(400).json({ error: 'body required' });
   const created = await JobMessage.create({ job_id: jb.id, user_id: req.user.id, body });
+  await safeNotify(() => notifyJobChatMessage({
+    job: jb,
+    messageId: created.id,
+    body,
+    senderName: req.user.name,
+    excludeId: req.user.id,
+  }));
   res.json({ id: created.id });
 }));
 
