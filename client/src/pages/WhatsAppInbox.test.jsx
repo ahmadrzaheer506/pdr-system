@@ -148,6 +148,90 @@ describe('WhatsApp inbox', () => {
     await waitFor(() => {
       expect(api.post).toHaveBeenCalledWith('/messages/threads/8/ignore', {});
     });
+    expect(screen.getByRole('button', { name: /needs review/i })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /not a lead/i })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('stays on Needs review and opens the next chat after Not a lead', async () => {
+    const user = userEvent.setup();
+    const carl = {
+      ...THREAD,
+      id: 9,
+      name: 'Carl Thompson',
+      last_preview: 'Thanks Paul',
+      unread_count: 0,
+    };
+    api.get.mockImplementation(async (path) => {
+      if (path.startsWith('/messages/threads?')) {
+        const ignoredLuigi = api.post.mock.calls.some((call) => String(call[0]).includes('/ignore'));
+        return {
+          threads: ignoredLuigi ? [carl] : [THREAD, carl],
+          counts: { pending: ignoredLuigi ? 1 : 2, converted: 0, ignored: ignoredLuigi ? 1 : 0 },
+        };
+      }
+      if (path === '/messages/threads/8' || path === '/messages/threads/9') {
+        const id = Number(path.split('/').pop());
+        const row = id === 9 ? carl : THREAD;
+        return {
+          thread: row,
+          messages: [{
+            id: 1, direction: 'in', body: row.last_preview, meta: { type: 'text' },
+            status: 'received', created_at: '2026-12-01T18:13:00Z',
+          }],
+        };
+      }
+      return {};
+    });
+    renderInbox();
+    await user.click(await screen.findByText('Luigi'));
+    await user.click(await screen.findByRole('button', { name: 'Mark as not a lead' }));
+    await waitFor(() => {
+      expect(api.post).toHaveBeenCalledWith('/messages/threads/8/ignore', {});
+    });
+    expect(screen.getByRole('button', { name: /needs review/i })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /^Not a lead/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(await screen.findByRole('heading', { name: 'Carl Thompson' })).toBeInTheDocument();
+  });
+
+  it('does not keep a Needs review chat open when opening the Not a lead tab', async () => {
+    const user = userEvent.setup();
+    renderInbox();
+    await user.click(await screen.findByText('Luigi'));
+    expect(await screen.findByRole('heading', { name: 'Luigi' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Not a lead/ }));
+    expect(screen.getByRole('button', { name: /^Not a lead/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('heading', { name: 'Luigi' })).not.toBeInTheDocument();
+    expect(screen.getByText(/select a chat/i)).toBeInTheDocument();
+  });
+
+  it('can delete WhatsApp chats marked not a lead after confirm', async () => {
+    const user = userEvent.setup();
+    api.get.mockImplementation(async (path) => {
+      if (path.startsWith('/messages/threads?')) {
+        return { threads: [THREAD], counts: { pending: 1, converted: 0, ignored: 3 } };
+      }
+      if (path === '/messages/threads/8') {
+        return {
+          thread: THREAD,
+          messages: [{
+            id: 1, direction: 'in', body: 'Hey Paul, it’s Luigi', meta: { type: 'text' },
+            status: 'received', created_at: '2026-12-01T18:13:00Z',
+          }],
+        };
+      }
+      return {};
+    });
+    api.post.mockResolvedValue({ deleted: 3, channel: 'whatsapp' });
+    renderInbox();
+    expect(await screen.findByRole('button', { name: /needs review/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /delete chats that are not leads/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Not a lead/ }));
+    await user.click(await screen.findByRole('button', { name: /delete chats that are not leads/i }));
+    expect(await screen.findByText(/permanently removes WhatsApp chats marked Not a lead/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /delete not-a-lead chats/i }));
+    await waitFor(() => {
+      expect(api.post).toHaveBeenCalledWith('/messages/threads/purge-not-leads', { channel: 'whatsapp' });
+    });
   });
 
   it('shows Edited on the original bubble instead of a separate [edit message]', async () => {

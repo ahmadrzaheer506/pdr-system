@@ -520,6 +520,37 @@ async function setThreadStatus(threadId, status) {
   return getThread(threadId);
 }
 
+/**
+ * Permanently remove chats marked Not a lead. Converted leads and Needs
+ * review chats are never deleted.
+ */
+async function deleteNotLeadThreads(channel = 'whatsapp') {
+  const ch = channel && channel !== 'all' ? normalizeChannel(channel) : 'whatsapp';
+  const threads = await WhatsAppThread.findAll({
+    where: { status: 'ignored', channel: ch },
+    attributes: ['id'],
+  });
+  const ids = threads.map((row) => Number(row.id)).filter((id) => Number.isInteger(id) && id > 0);
+  if (!ids.length) return { deleted: 0, channel: ch };
+  await WhatsAppMessage.destroy({ where: { thread_id: { [Op.in]: ids } } });
+  const deleted = await WhatsAppThread.destroy({
+    where: { id: { [Op.in]: ids }, status: 'ignored', channel: ch },
+  });
+  try {
+    const { Notification } = require('../models');
+    await Notification.destroy({
+      where: {
+        kind: 'whatsapp_message',
+        entity_type: 'conversation_thread',
+        entity_id: { [Op.in]: ids },
+      },
+    });
+  } catch (err) {
+    console.error('[messages] could not clear chat notifications', err.message);
+  }
+  return { deleted: Number(deleted) || ids.length, channel: ch };
+}
+
 async function copyThreadMessagesToCustomer(thread, customerId, leadId) {
   const rows = await WhatsAppMessage.findAll({
     where: { thread_id: thread.id },
@@ -669,6 +700,7 @@ module.exports = {
   listThreads,
   getThread,
   setThreadStatus,
+  deleteNotLeadThreads,
   convertThread,
   replyOnThread,
   serializeThread,

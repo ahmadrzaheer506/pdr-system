@@ -5,6 +5,7 @@ jest.mock('../models', () => ({
     create: jest.fn(),
     findAll: jest.fn(),
     count: jest.fn(),
+    destroy: jest.fn(),
   },
   WhatsAppMessage: {
     create: jest.fn(),
@@ -12,7 +13,9 @@ jest.mock('../models', () => ({
     findOne: jest.fn(),
     findByPk: jest.fn(),
     update: jest.fn(),
+    destroy: jest.fn(),
   },
+  Notification: { destroy: jest.fn() },
   Message: { create: jest.fn(), findAll: jest.fn(), findOne: jest.fn(), findByPk: jest.fn(), update: jest.fn() },
   Customer: { findByPk: jest.fn(), findAll: jest.fn() },
   Lead: {},
@@ -55,6 +58,7 @@ jest.mock('../db', () => ({
   plain: (row) => (row && typeof row.toJSON === 'function' ? row.toJSON() : { ...row }),
 }));
 
+const { Op } = require('sequelize');
 const { WhatsAppThread, WhatsAppMessage, Message, Customer } = require('../models');
 const fs = require('fs');
 const path = require('path');
@@ -69,6 +73,7 @@ const {
   convertThread,
   attachInboundMedia,
   getThread,
+  deleteNotLeadThreads,
 } = require('../services/whatsappInbox');
 
 describe('WhatsApp inbox (no auto-lead)', () => {
@@ -647,5 +652,32 @@ describe('WhatsApp inbox (no auto-lead)', () => {
     expect(waRow.update).toHaveBeenCalledWith({
       meta: expect.objectContaining({ reactions: [] }),
     });
+  });
+
+  test('deleteNotLeadThreads removes ignored WhatsApp chats only', async () => {
+    const { Notification } = require('../models');
+    WhatsAppThread.findAll.mockResolvedValue([{ id: 8 }, { id: 9 }]);
+    WhatsAppMessage.destroy.mockResolvedValue(4);
+    WhatsAppThread.destroy.mockResolvedValue(2);
+    Notification.destroy.mockResolvedValue(2);
+    const result = await deleteNotLeadThreads('whatsapp');
+    expect(result).toEqual({ deleted: 2, channel: 'whatsapp' });
+    expect(WhatsAppThread.findAll).toHaveBeenCalledWith(expect.objectContaining({
+      where: { status: 'ignored', channel: 'whatsapp' },
+    }));
+    expect(WhatsAppMessage.destroy).toHaveBeenCalledWith({
+      where: { thread_id: { [Op.in]: [8, 9] } },
+    });
+    expect(WhatsAppThread.destroy).toHaveBeenCalledWith({
+      where: { id: { [Op.in]: [8, 9] }, status: 'ignored', channel: 'whatsapp' },
+    });
+  });
+
+  test('deleteNotLeadThreads does not run when nothing is ignored', async () => {
+    WhatsAppThread.findAll.mockResolvedValue([]);
+    const result = await deleteNotLeadThreads('whatsapp');
+    expect(result.deleted).toBe(0);
+    expect(WhatsAppMessage.destroy).not.toHaveBeenCalled();
+    expect(WhatsAppThread.destroy).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft, ArrowRight, CheckCircle2, Inbox, MessageCircle, Plug, Send, UserMinus, Users,
+  ArrowLeft, ArrowRight, CheckCircle2, Inbox, MessageCircle, Plug, Send, Trash2, UserMinus, Users,
 } from 'lucide-react';
 import { api, fmtDateTime, fmtTimeAgo } from '../lib/api';
 import { CHANNEL_LABELS } from '../lib/timeline';
@@ -73,6 +73,16 @@ function isChannelConnected(connections, channelId) {
   return !!row.connected;
 }
 
+/** Next chat in the current list after marking one Not a lead. */
+function nextThreadId(threads, currentId) {
+  const ids = (threads || [])
+    .map((item) => Number(item.id))
+    .filter((id) => Number.isInteger(id) && id > 0);
+  const idx = ids.indexOf(Number(currentId));
+  if (idx === -1) return ids[0] || null;
+  return ids[idx + 1] || ids[idx - 1] || null;
+}
+
 export default function WhatsAppInbox() {
   const { toast, show } = useToast();
   const [params, setParams] = useSearchParams();
@@ -92,6 +102,7 @@ export default function WhatsAppInbox() {
   const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState('');
   const [convertOpen, setConvertOpen] = useState(false);
+  const [purgeOpen, setPurgeOpen] = useState(false);
   const endRef = useRef(null);
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
@@ -208,13 +219,37 @@ export default function WhatsAppInbox() {
     if (!selectedId) return;
     setBusy('ignore');
     try {
-      await api.post(`/messages/threads/${selectedId}/ignore`, {});
+      const currentId = selectedId;
+      const followId = nextThreadId(list.threads, currentId);
+      await api.post(`/messages/threads/${currentId}/ignore`, {});
       show('Marked as not a lead');
-      setStatus('ignored');
-      await loadList('ignored');
-      await loadDetail(selectedId);
+      setStatus('pending');
+      await loadList('pending');
+      if (followId && followId !== currentId) {
+        const next = new URLSearchParams(params);
+        next.set('thread', String(followId));
+        setParams(next, { replace: true });
+      } else {
+        closeThread();
+      }
     } catch (err) {
       show(err.message || 'Could not update this chat', 'error');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const purgeNotLeads = async () => {
+    setBusy('purge');
+    try {
+      const result = await api.post('/messages/threads/purge-not-leads', { channel: 'whatsapp' });
+      setPurgeOpen(false);
+      const n = Number(result.deleted) || 0;
+      show(n ? `Deleted ${n} WhatsApp chat${n === 1 ? '' : 's'} that were not leads` : 'No WhatsApp chats marked not a lead');
+      if (selectedId) closeThread();
+      await loadList(status);
+    } catch (err) {
+      show(err.message || 'Could not delete those chats', 'error');
     } finally {
       setBusy('');
     }
@@ -311,7 +346,16 @@ export default function WhatsAppInbox() {
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => setStatus(tab.id)}
+                    onClick={() => {
+                      if (tab.id === status) return;
+                      setStatus(tab.id);
+                      setList((prev) => ({ ...prev, threads: [] }));
+                      if (params.get('thread')) {
+                        const next = new URLSearchParams(params);
+                        next.delete('thread');
+                        setParams(next, { replace: true });
+                      }
+                    }}
                     aria-pressed={active}
                     className={`min-w-0 flex-1 whitespace-nowrap rounded-lg px-2 py-2 text-[11px] font-semibold transition sm:text-[12px] ${
                       active ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200' : 'text-slate-500 hover:bg-slate-50'
@@ -322,6 +366,18 @@ export default function WhatsAppInbox() {
                   </button>
                 );
               })}
+            </div>
+          )}
+          {channelConnected && status === 'ignored' && (list.counts.ignored || 0) > 0 && (
+            <div className="flex shrink-0 justify-end border-b border-slate-100 px-2 py-1.5">
+              <button
+                type="button"
+                onClick={() => setPurgeOpen(true)}
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-500 hover:bg-rose-50 hover:text-rose-700"
+              >
+                <Trash2 size={12} />
+                Delete chats that are not leads
+              </button>
             </div>
           )}
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -434,7 +490,7 @@ export default function WhatsAppInbox() {
                         disabled={busy === 'ignore'}
                         aria-label="Mark as not a lead"
                       >
-                        <UserMinus size={14} /> Not a lead
+                        <UserMinus size={14} /> Mark as not a lead
                       </button>
                     </>
                   )}
@@ -534,6 +590,29 @@ export default function WhatsAppInbox() {
             disabled={busy === 'convert'}
           >
             <CheckCircle2 size={16} /> Convert to lead
+          </button>
+        </div>
+      </Modal>
+
+      <Modal
+        open={purgeOpen}
+        onClose={() => setPurgeOpen(false)}
+        title="Delete WhatsApp chats that are not leads?"
+      >
+        <p className="text-sm text-slate-600">
+          This permanently removes WhatsApp chats marked Not a lead, including their messages.
+          Converted leads and Needs review chats are not deleted.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="btn-secondary" onClick={() => setPurgeOpen(false)}>Cancel</button>
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+            onClick={purgeNotLeads}
+            disabled={busy === 'purge'}
+          >
+            <Trash2 size={16} />
+            {busy === 'purge' ? 'Deleting…' : 'Delete not-a-lead chats'}
           </button>
         </div>
       </Modal>
