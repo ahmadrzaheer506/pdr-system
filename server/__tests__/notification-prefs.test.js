@@ -22,6 +22,20 @@ describe('notificationPrefs (requirement 13.2)', () => {
     expect(wantsEmail({ email: { crew_added: true } }, 'crew_added', 'STAFF')).toBe(true);
   });
 
+  test('WhatsApp account warnings are on by default for office and never offered to staff', () => {
+    expect(wantsInApp({}, 'whatsapp_alert', 'OFFICE')).toBe(true);
+    expect(wantsInApp({}, 'whatsapp_alert', 'ADMIN')).toBe(true);
+    expect(wantsInApp(null, 'whatsapp_alert', 'ADMIN')).toBe(true);
+    expect(wantsInApp({ in_app: { whatsapp_alert: false } }, 'whatsapp_alert', 'ADMIN')).toBe(false);
+    expect(wantsInApp({}, 'whatsapp_alert', 'STAFF')).toBe(false);
+    expect(kindsForRole('OFFICE')).toContain('whatsapp_alert');
+    expect(kindsForRole('STAFF')).not.toContain('whatsapp_alert');
+    expect(emptyPrefs('OFFICE').in_app.whatsapp_alert).toBe(true);
+    expect(parsePreferences({ in_app: { whatsapp_alert: false } }, 'OFFICE').value.in_app.whatsapp_alert).toBe(false);
+    expect(parsePreferences({ in_app: { new_enquiry: true } }, 'OFFICE').value.in_app.whatsapp_alert).toBe(true);
+    expect(parsePreferences({ in_app: { whatsapp_alert: true } }, 'STAFF').error).toMatch(/Unknown in-app/);
+  });
+
   test('office cannot store email flags', () => {
     const bad = parsePreferences({ email: { crew_added: true } }, 'OFFICE');
     expect(bad.error).toMatch(/field staff/i);

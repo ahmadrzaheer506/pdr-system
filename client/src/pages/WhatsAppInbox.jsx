@@ -73,6 +73,40 @@ function isChannelConnected(connections, channelId) {
   return !!row.connected;
 }
 
+/**
+ * WhatsApp rules the office should know before typing a reply. Advice only:
+ * the reply box stays usable, and WhatsApp still has the final say.
+ *  - Opted out: the customer replied STOP, so only answer what they ask.
+ *  - 24-hour window: WhatsApp delivers a typed reply only within 24 hours of
+ *    the customer's last message.
+ */
+function ReplyNotice({ thread }) {
+  if (!thread || thread.channel !== 'whatsapp') return null;
+  const windowInfo = thread.service_window;
+  const windowClosed = !!windowInfo && windowInfo.open === false;
+  if (!thread.whatsapp_opted_out && !windowClosed) return null;
+  return (
+    <div role="status" className="shrink-0 space-y-1 border-t border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 sm:px-4">
+      {thread.whatsapp_opted_out && (
+        <p>
+          <span className="font-semibold">This customer asked to stop WhatsApp messages.</span>{' '}
+          Quotes, invoices and follow-ups will not be sent to this number by WhatsApp. Only reply here to answer something they have asked.
+        </p>
+      )}
+      {windowClosed && (
+        <p>
+          <span className="font-semibold">
+            {windowInfo.last_inbound_at
+              ? `Their last WhatsApp message was ${fmtTimeAgo(windowInfo.last_inbound_at)}.`
+              : 'This customer has not messaged on WhatsApp yet.'}
+          </span>{' '}
+          WhatsApp only delivers a typed reply within 24 hours of the customer&apos;s last message, so this one may be refused.
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Next chat in the current list after marking one Not a lead. */
 function nextThreadId(threads, currentId) {
   const ids = (threads || [])
@@ -524,7 +558,7 @@ export default function WhatsAppInbox() {
                   return (
                     <div key={msg.id} className={`flex ${out ? 'justify-end' : 'justify-start'} ${reacted ? 'mb-2' : ''}`}>
                       <div className={`relative max-w-[min(100%,20rem)] rounded-2xl px-3 py-2.5 text-sm shadow-sm sm:max-w-[85%] sm:px-3.5 ${
-                        out ? 'bg-navy-900 text-white' : 'bg-white text-slate-800 ring-1 ring-slate-100'
+                        out ? 'bg-emerald-600 text-white' : 'bg-white text-slate-800 ring-1 ring-slate-100'
                       }`}>
                         <MessageMedia meta={msg.meta} summary={body} dark={out} />
                         {body && !shouldHideMediaCaption(body, msg.meta) && (
@@ -542,6 +576,7 @@ export default function WhatsAppInbox() {
                 <div ref={endRef} />
               </div>
 
+              {thread.status !== 'converted' && <ReplyNotice thread={thread} />}
               {thread.status !== 'converted' && (
                 <form onSubmit={sendReply} className="flex shrink-0 gap-2 border-t border-slate-200 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                   <label className="sr-only" htmlFor="wa-reply">Reply</label>

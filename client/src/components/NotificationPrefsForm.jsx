@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Bell, Inbox, FileText, CalendarDays, Receipt, CheckSquare,
-  PlaneTakeoff, UserPlus, UserMinus, CheckCircle2, XCircle, Mail, MessageCircle,
+  PlaneTakeoff, UserPlus, UserMinus, CheckCircle2, XCircle, Mail, MessageCircle, AlertTriangle,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { PageLoading, useToast, Toast } from './ui.jsx';
@@ -20,6 +20,7 @@ const KIND_META = {
   team_chat: { hint: 'When someone posts in Team Chat. On by default so the crew does not miss messages.', Icon: MessageCircle },
   whatsapp_message: { hint: 'When a WhatsApp, Facebook or SMS chat arrives. On by default. Convert to a lead only if it is a roofing enquiry.', Icon: MessageCircle },
   job_chat: { hint: 'When someone posts in Job Chat. On by default so office and the assigned lads do not miss it.', Icon: MessageCircle },
+  whatsapp_alert: { hint: 'When Meta warns about the WhatsApp account, a message template or the business number. On by default - a missed warning can end with the number being restricted.', Icon: AlertTriangle },
 };
 
 function PrefToggle({ checked, onChange, label, caption, compact }) {

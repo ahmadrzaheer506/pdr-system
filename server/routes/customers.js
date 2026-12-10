@@ -23,6 +23,7 @@ const { customerDeleteImpact, destroyCustomer } = require('../recordDelete');
 const jobLifecycle = require('../jobLifecycle');
 const stageGates = require('../stageGates');
 const { ASSIGNEE_INCLUDE, decorateTasks } = require('../taskDecorate');
+const whatsappConsent = require('../services/whatsappConsent');
 
 const router = express.Router();
 router.use(requireAuth, requireOffice);
@@ -347,9 +348,11 @@ router.get('/:id', asyncHandler(async (req, res) => {
       email_id: chosen.email_id,
     };
   });
+  const whatsapp_consent = await whatsappConsent.summaryForPhones(customer.phones, id);
   res.json({
     customer, messages, activity, timeline, internal_notes, files: customer_files,
     quotes, jobs, invoices, appointments, leads, followups, stageHistory, tasks,
+    whatsapp_consent,
     stages: STAGES, labels: STAGE_LABELS,
   });
 }));
@@ -566,6 +569,57 @@ router.put('/:id/phones/:phoneId', asyncHandler(async (req, res) => {
 router.delete('/:id/phones/:phoneId', asyncHandler(async (req, res) => {
   if (!(await requireCustomer(req, res))) return;
   sendContactResult(res, await contacts.removePhone(Number(req.params.id), Number(req.params.phoneId)));
+}));
+
+const WHATSAPP_CONSENT_CHOICES = Object.freeze(['opted_in', 'opted_out', 'unset']);
+
+const WHATSAPP_CONSENT_ACTIVITY = Object.freeze({
+  opted_in: 'agreed to WhatsApp messages',
+  opted_out: 'must not be contacted on WhatsApp',
+  unset: 'WhatsApp permission cleared (not recorded)',
+});
+
+/**
+ * Office records what the customer said about WhatsApp for one of their
+ * numbers: agreed, asked us to stop, or back to "not recorded".
+ * Body: { status: 'opted_in' | 'opted_out' | 'unset' }
+ */
+router.put('/:id/phones/:phoneId/whatsapp-consent', asyncHandler(async (req, res) => {
+  if (!(await requireCustomer(req, res))) return;
+  const customerId = Number(req.params.id);
+  const phoneId = Number(req.params.phoneId);
+  const rawStatus = req.body && req.body.status;
+  // Only a plain string counts: String(['opted_in']) would otherwise pass.
+  const status = typeof rawStatus === 'string' ? rawStatus.trim() : '';
+  if (!WHATSAPP_CONSENT_CHOICES.includes(status)) {
+    return res.status(400).json({ error: 'Choose agreed, do not WhatsApp, or not recorded' });
+  }
+  try {
+    const listed = await contacts.listContacts(customerId);
+    const phone = (listed.phones || []).find((p) => Number(p.id) === phoneId);
+    if (!phone) return res.status(404).json({ error: 'Phone number not found' });
+    if (status === 'unset') {
+      await whatsappConsent.clearConsent(phone.value);
+    } else {
+      const result = await whatsappConsent.recordConsent({
+        phone: phone.value,
+        status,
+        source: 'office',
+        userId: req.user.id,
+      });
+      if (result.error) return res.status(result.status || 400).json({ error: result.error });
+    }
+    await logActivity(
+      customerId,
+      req.user.id,
+      'whatsapp_consent',
+      `${phone.value}: ${WHATSAPP_CONSENT_ACTIVITY[status]}`,
+    );
+    res.json({ ok: true, whatsapp_consent: await whatsappConsent.summaryForPhones(listed.phones, customerId) });
+  } catch (err) {
+    console.error('[whatsapp]', { event: 'consent_update_failed', customerId, error: String(err.message) });
+    res.status(500).json({ error: 'Could not save the WhatsApp permission. Please try again.' });
+  }
 }));
 
 router.post('/:id/emails', asyncHandler(async (req, res) => {

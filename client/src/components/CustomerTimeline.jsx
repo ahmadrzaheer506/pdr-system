@@ -63,7 +63,7 @@ function MessageBubble({ item, customerId }) {
   const reacted = reactionEmojis(item.meta).length > 0;
   return (
     <div className={`flex ${out ? 'justify-end' : 'justify-start'} ${reacted ? 'mb-2' : ''}`}>
-      <div className={`relative ${bubbleWidth} min-w-0 rounded-xl px-3 py-2.5 text-sm sm:px-3.5 ${out ? 'bg-navy-900 text-white' : 'bg-slate-100 text-slate-800'}`}>
+      <div className={`relative ${bubbleWidth} min-w-0 rounded-xl px-3 py-2.5 text-sm sm:px-3.5 ${out ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-800'}`}>
         <div className={`flex items-center gap-1.5 text-[11px] mb-1 flex-wrap ${out ? 'text-white/70' : 'text-slate-500'}`}>
           <Icon size={11} />
           <span>{timelineChannelLabel(item)}</span>

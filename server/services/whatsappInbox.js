@@ -28,6 +28,7 @@ const customerFiles = require('../customerFiles');
 const { DATA_DIR, plain } = require('../db');
 const { normalisePhone } = require('../phone');
 const { safeNotify, notifyOffice } = require('../notifications');
+const whatsappConsent = require('./whatsappConsent');
 const {
   isEditPlaceholder,
   isReactionPlaceholder,
@@ -276,6 +277,61 @@ async function existingCustomerId(id) {
   return row ? n : null;
 }
 
+/**
+ * Meta re-delivers a webhook (for up to 7 days) when it does not get a 200 in
+ * time. The WhatsApp message id is unique, so a second delivery of the same id
+ * on the same chat is a repeat and must not create a second bubble, unread
+ * count or notification. A failed lookup is treated as "not a repeat".
+ * @param {number} threadId
+ * @param {string|null|undefined} waId
+ * @returns {Promise<object|null>}
+ */
+async function findDuplicateInbound(threadId, waId) {
+  if (!threadId || !waId) return null;
+  try {
+    const row = await WhatsAppMessage.findOne({
+      where: {
+        thread_id: threadId,
+        direction: 'in',
+        meta: { [Op.contains]: { wa_id: String(waId) } },
+      },
+      attributes: ['id', 'thread_id', 'direction', 'meta'],
+    });
+    /** Trust the row only if it really carries this id. */
+    return row && row.meta && row.meta.wa_id === String(waId) && row.direction === 'in' ? row : null;
+  } catch (err) {
+    whatsapp.logWhatsApp?.('error', 'duplicate_check_failed', { error: String(err.message) });
+    return null;
+  }
+}
+
+const SERVICE_WINDOW_MS = 24 * 3600 * 1000;
+
+/**
+ * Meta's customer service window: free-text replies are only delivered within
+ * 24 hours of the customer's last WhatsApp message. Outside it, only an
+ * approved template can be sent.
+ * @param {Array<{ direction: string, created_at: string|Date, body?: string, meta?: object }>} rows
+ * @param {number} [now]
+ * @returns {{ open: boolean, last_inbound_at: string|null, expires_at: string|null }}
+ */
+function serviceWindow(rows, now = Date.now()) {
+  let last = 0;
+  for (const row of rows || []) {
+    if (!row || row.direction !== 'in') continue;
+    if (isEditPlaceholder(row) || isReactionPlaceholder(row)) continue;
+    const at = new Date(row.created_at).getTime();
+    if (Number.isFinite(at) && at > last) last = at;
+  }
+  if (!last) return { open: false, last_inbound_at: null, expires_at: null };
+  const expires = last + SERVICE_WINDOW_MS;
+  return {
+    open: expires > now,
+    last_inbound_at: new Date(last).toISOString(),
+    expires_at: new Date(expires).toISOString(),
+  };
+}
+
 async function ingestChannelMessage({ channel = 'whatsapp', name = null, phone = null, body = '', meta = {} }) {
   const ch = normalizeChannel(channel);
   const key = identityKey(ch, phone);
@@ -288,6 +344,20 @@ async function ingestChannelMessage({ channel = 'whatsapp', name = null, phone =
   const matchedId = match ? await existingCustomerId(await matchCustomer(match)) : null;
 
   let thread = await WhatsAppThread.findOne({ where: { channel: ch, phone: key } });
+  if (thread && ch === 'whatsapp') {
+    const repeat = await findDuplicateInbound(thread.id, meta && meta.wa_id);
+    if (repeat) {
+      return {
+        duplicate: true,
+        threadId: thread.id,
+        messageId: repeat.id,
+        customerMessageId: null,
+        customerId: null,
+        leadId: thread.lead_id || null,
+        status: thread.status,
+      };
+    }
+  }
   if (!thread) {
     thread = await WhatsAppThread.create({
       channel: ch,
@@ -504,9 +574,14 @@ async function getThread(threadId) {
   const matched = await matchedCustomerName(thread.matched_customer_id || thread.customer_id);
   const serialized = serializeThread(thread, { matched_customer_name: matched && matched.name });
   serialized.unread_count = 0;
+  const plainMessages = messages.map(plain);
+  if (normalizeChannel(thread.channel) === 'whatsapp') {
+    serialized.service_window = serviceWindow(plainMessages);
+    serialized.whatsapp_opted_out = await whatsappConsent.isOptedOut(thread.phone);
+  }
   return {
     thread: serialized,
-    messages: foldWhatsAppEditPlaceholders(messages.map(plain)).map(serializeMessage),
+    messages: foldWhatsAppEditPlaceholders(plainMessages).map(serializeMessage),
   };
 }
 
@@ -704,4 +779,5 @@ module.exports = {
   convertThread,
   replyOnThread,
   serializeThread,
+  serviceWindow,
 };

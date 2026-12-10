@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { Avatar, PageLoading, LoadError, ConfirmModal, useToast, Toast } from '../components/ui.jsx';
 import CustomerContacts from '../components/CustomerContacts.jsx';
 import CustomerEditForm from '../components/CustomerEditForm.jsx';
+import WhatsAppConsent from '../components/WhatsAppConsent.jsx';
 import LeadCard from '../components/LeadCard.jsx';
 import { formatSite, primaryOf } from '../lib/contacts.js';
 import { leadPath } from '../lib/customerRoutes.js';
@@ -122,6 +123,14 @@ export default function CustomerRecord() {
       <CustomerContacts
         customer={customer}
         onChanged={() => { load(); show('Contacts updated'); }}
+        onError={(msg) => show(msg, 'error')}
+      />
+
+      <WhatsAppConsent
+        customerId={customer.id}
+        phones={customer.phones}
+        consent={data.whatsapp_consent}
+        onChanged={() => { load(); show('WhatsApp permission updated'); }}
         onError={(msg) => show(msg, 'error')}
       />
 

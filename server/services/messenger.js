@@ -10,6 +10,7 @@ const meta = require('../integrations/meta');
 const contacts = require('../customerContacts');
 const { nextRef } = require('../db');
 const { normalisePhone } = require('../phone');
+const whatsappConsent = require('./whatsappConsent');
 
 /**
  * Stop remaining follow-ups for quotes already sent when this inbound arrived.
@@ -53,8 +54,13 @@ async function sendWhatsAppTextOrTemplate(destPhone, body, template, templatePar
 /**
  * Send an outbound message to a customer on a channel.
  * kind: 'text' | 'document'. Returns the created message row id + simulated flag.
+ *
+ * WhatsApp templates are business-initiated, so they are refused for a number
+ * that opted out. `requireWhatsAppOptIn` is for automatic sends (follow-ups):
+ * it also refuses numbers with no WhatsApp opt-in. Both refusals throw before
+ * anything is sent or recorded; see services/whatsappConsent.js.
  */
-async function sendToCustomer(customerId, channel, body, { userId = null, docUrl = null, docName = null, template = null, templateParams = [], templateHeaderDocument = null, subject = null, attachments = [], phone: phoneOverride = null, email: emailOverride = null, leadId = null, allowTextFallback = true, quoteId = null, quoteRef = null, invoiceId = null, invoiceRef = null } = {}) {
+async function sendToCustomer(customerId, channel, body, { userId = null, docUrl = null, docName = null, template = null, templateParams = [], templateHeaderDocument = null, subject = null, attachments = [], phone: phoneOverride = null, email: emailOverride = null, leadId = null, allowTextFallback = true, quoteId = null, quoteRef = null, invoiceId = null, invoiceRef = null, requireWhatsAppOptIn = false } = {}) {
   const customer = await contacts.loadCustomerWithContacts(customerId);
   if (!customer) throw new Error('Customer not found');
   let destPhone = phoneOverride;
@@ -69,6 +75,29 @@ async function sendToCustomer(customerId, channel, body, { userId = null, docUrl
   }
   destPhone = destPhone || customer.phone;
   destEmail = destEmail || customer.email;
+
+  if (channel === 'whatsapp' && destPhone && (template || requireWhatsAppOptIn)) {
+    try {
+      await whatsappConsent.assertCanSendTemplate({
+        customerId,
+        phone: destPhone,
+        requireOptIn: requireWhatsAppOptIn,
+      });
+    } catch (err) {
+      if (whatsappConsent.isConsentBlock(err)) {
+        whatsapp.logWhatsApp?.('info', 'send_blocked_by_consent', {
+          customerId,
+          quoteId: quoteId || null,
+          invoiceId: invoiceId || null,
+          template: template || null,
+          code: err.code || null,
+        });
+        throw err;
+      }
+      /** The permission check itself failed: send as before rather than block the office. */
+      whatsapp.logWhatsApp?.('error', 'consent_check_failed', { customerId, error: String(err.message) });
+    }
+  }
 
   let result = { simulated: true };
   let meta_ = {};

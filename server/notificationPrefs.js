@@ -20,6 +20,7 @@ const OFFICE_IN_APP_KINDS = Object.freeze([
   'team_chat',
   'whatsapp_message',
   'job_chat',
+  'whatsapp_alert',
 ]);
 
 const STAFF_IN_APP_KINDS = Object.freeze([
@@ -37,10 +38,14 @@ function kindsForRole(role) {
   return role === ROLES.STAFF ? [...STAFF_IN_APP_KINDS] : [...OFFICE_IN_APP_KINDS];
 }
 
-/** Field staff get visit assignment and Team Chat on unless they turn them off. */
+/**
+ * Field staff get visit assignment and Team Chat on unless they turn them off.
+ * Office gets new chats and Meta's WhatsApp account warnings on by default:
+ * a missed warning can end with the business number being restricted.
+ */
 function defaultInAppOn(kind, role) {
   if (kind === 'team_chat' || kind === 'job_chat') return true;
-  if (kind === 'whatsapp_message' && role !== ROLES.STAFF) return true;
+  if ((kind === 'whatsapp_message' || kind === 'whatsapp_alert') && role !== ROLES.STAFF) return true;
   return role === ROLES.STAFF && kind === 'visit_booked';
 }
 

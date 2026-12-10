@@ -8,6 +8,7 @@ const { logActivity, setStage, resolveLeadForCustomer } = require('./pipeline');
 const { sendToCustomer } = require('./messenger');
 const { stepBody, DEFAULT_EMAIL_SUBJECT } = require('../quoteFollowups');
 const { ensureQuoteFollowupTask, resolveQuoteFollowupTask } = require('./taskEngine');
+const { isConsentBlock, OPTED_OUT_CODE } = require('./whatsappConsent');
 
 function render(template, vars) {
   return String(template || '').replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined && vars[k] !== null ? vars[k] : ''));
@@ -216,19 +217,46 @@ async function processDue() {
     }
     const body = render(template, vars);
 
+    const sendEmailStep = () => {
+      const subjectTpl = followups?.email_subject || DEFAULT_EMAIL_SUBJECT;
+      return sendToCustomer(f.customer_id, 'email', body, {
+        subject: render(subjectTpl, vars),
+        leadId: f.Quote?.lead_id || null,
+      });
+    };
+
     try {
       if (f.channel === 'whatsapp') {
-        await sendToCustomer(f.customer_id, 'whatsapp', body, {
-          template: process.env.WHATSAPP_TEMPLATE_FOLLOWUP || 'quote_followup',
-          templateParams: [vars.name, f.Quote.title],
-          leadId: f.Quote?.lead_id || null,
-        });
+        try {
+          await sendToCustomer(f.customer_id, 'whatsapp', body, {
+            template: process.env.WHATSAPP_TEMPLATE_FOLLOWUP || 'quote_followup',
+            templateParams: [vars.name, f.Quote.title],
+            leadId: f.Quote?.lead_id || null,
+            requireWhatsAppOptIn: true,
+          });
+        } catch (err) {
+          if (!isConsentBlock(err)) throw err;
+          /**
+           * No WhatsApp permission (or the customer opted out): an unprompted
+           * WhatsApp is what gets a number reported, so this step goes by
+           * email instead. With no email on record the step is skipped and
+           * the quote follow-up task stays with the office.
+           */
+          const why = err.code === OPTED_OUT_CODE ? 'customer opted out of WhatsApp' : 'no WhatsApp opt-in';
+          try {
+            await sendEmailStep();
+          } catch (emailErr) {
+            f.status = 'cancelled';
+            f.stop_reason = `skipped: ${why}; email not sent (${String(emailErr.message).slice(0, 140)})`;
+            await f.save();
+            await logActivity(f.customer_id, null, 'followup_skipped', `WhatsApp follow-up step ${f.step} for ${f.Quote.ref} not sent - ${why}, and the email could not be sent either`);
+            continue;
+          }
+          f.channel = 'email';
+          await logActivity(f.customer_id, null, 'followup_rerouted', `Follow-up step ${f.step} for ${f.Quote.ref} sent by email instead of WhatsApp - ${why}`);
+        }
       } else {
-        const subjectTpl = followups?.email_subject || DEFAULT_EMAIL_SUBJECT;
-        await sendToCustomer(f.customer_id, 'email', body, {
-          subject: render(subjectTpl, vars),
-          leadId: f.Quote?.lead_id || null,
-        });
+        await sendEmailStep();
       }
       f.status = 'sent';
       f.sent_at = new Date();

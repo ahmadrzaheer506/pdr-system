@@ -27,6 +27,7 @@ const KINDS = Object.freeze([
   'team_chat',
   'whatsapp_message',
   'job_chat',
+  'whatsapp_alert',
 ]);
 
 const KIND_TITLES = Object.freeze({
@@ -43,6 +44,7 @@ const KIND_TITLES = Object.freeze({
   team_chat: 'Team Chat',
   whatsapp_message: 'New message',
   job_chat: 'Job Chat',
+  whatsapp_alert: 'WhatsApp account warning',
 });
 
 function titleFor(kind) {
@@ -63,6 +65,8 @@ function hrefFor(row, role) {
       return '/inbox';
     case 'whatsapp_message':
       return row.entity_id ? `/messages?thread=${row.entity_id}` : '/messages';
+    case 'whatsapp_alert':
+      return staff ? null : '/settings?tab=integrations';
     case 'quote_accepted':
       return row.entity_type === 'customer' && row.entity_id
         ? `/leads/${row.entity_id}`

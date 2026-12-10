@@ -857,6 +857,77 @@ describe('WhatsApp inbox migration', () => {
   });
 });
 
+describe('WhatsApp consent and alert migration', () => {
+  const migration = require('../migrations/20261209100000-whatsapp-consent-and-alerts');
+
+  function fakeQueryInterface() {
+    const tables = {};
+    const dropped = [];
+    const rawSql = [];
+    return {
+      tables,
+      dropped,
+      rawSql,
+      createTable: async (name, cols) => { tables[name] = cols; },
+      dropTable: async (name) => { dropped.push(name); },
+      sequelize: { query: async (sql) => { rawSql.push(sql); } },
+    };
+  }
+
+  test('creates whatsapp_consents keyed by a unique phone with status and source checks', async () => {
+    const qi = fakeQueryInterface();
+    await migration.up(qi, Sequelize);
+    const cols = qi.tables.whatsapp_consents;
+    expect(cols.phone.allowNull).toBe(false);
+    expect(cols.phone.unique).toBe(true);
+    expect(cols.status.allowNull).toBe(false);
+    expect(cols.source.defaultValue).toBe('office');
+    expect(cols.user_id.allowNull).toBe(true);
+    expect(qi.rawSql.some((s) => /whatsapp_consents_status_check/.test(s) && /'opted_in', 'opted_out'/.test(s))).toBe(true);
+    expect(qi.rawSql.some((s) => /whatsapp_consents_source_check/.test(s) && /'keyword', 'office', 'website'/.test(s))).toBe(true);
+  });
+
+  test('widens notifications_kind_check without dropping any existing kind', async () => {
+    const qi = fakeQueryInterface();
+    await migration.up(qi, Sequelize);
+    expect(qi.rawSql.some((s) => /DROP CONSTRAINT IF EXISTS notifications_kind_check/.test(s))).toBe(true);
+    const added = qi.rawSql.find((s) => /ADD CONSTRAINT notifications_kind_check/.test(s));
+    expect(added).toMatch(/'whatsapp_alert'/);
+
+    const previous = [];
+    await require('../migrations/20261204120000-notification-job-chat').up({
+      sequelize: { query: async (sql) => { previous.push(sql); } },
+    });
+    const before = previous.find((s) => /ADD CONSTRAINT notifications_kind_check/.test(s)).match(/'[a-z_]+'/g);
+    expect(before.length).toBeGreaterThan(10);
+    for (const kind of before) expect(added).toContain(kind);
+  });
+
+  test('the model and notification code agree with the migration', async () => {
+    const qi = fakeQueryInterface();
+    await migration.up(qi, Sequelize);
+    const added = qi.rawSql.find((s) => /ADD CONSTRAINT notifications_kind_check/.test(s));
+    const { KINDS } = require('../notifications');
+    for (const kind of KINDS) expect(added).toContain(`'${kind}'`);
+    expect(added.match(/'[a-z_]+'/g).sort()).toEqual(KINDS.map((k) => `'${k}'`).sort());
+
+    const { WhatsAppConsent } = require('../models');
+    expect(WhatsAppConsent.getTableName()).toBe('whatsapp_consents');
+    expect(Object.keys(WhatsAppConsent.rawAttributes).sort())
+      .toEqual(Object.keys(qi.tables.whatsapp_consents).sort());
+  });
+
+  test('down removes the alert kind and the table', async () => {
+    const qi = fakeQueryInterface();
+    await migration.down(qi);
+    expect(qi.rawSql[0]).toMatch(/DELETE FROM notifications WHERE kind = 'whatsapp_alert'/);
+    const restored = qi.rawSql.find((s) => /ADD CONSTRAINT notifications_kind_check/.test(s));
+    expect(restored).not.toMatch(/whatsapp_alert/);
+    expect(restored).toMatch(/'job_chat'/);
+    expect(qi.dropped).toEqual(['whatsapp_consents']);
+  });
+});
+
 describe('Job Chat notification kind migration', () => {
   test('widens notifications_kind_check to include job_chat', async () => {
     const rawSql = [];

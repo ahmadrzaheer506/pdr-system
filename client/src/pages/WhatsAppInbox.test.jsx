@@ -347,4 +347,105 @@ describe('WhatsApp inbox', () => {
     await user.click(await screen.findByText('Luigi'));
     expect(await screen.findByRole('button', { name: 'Back to chats' })).toBeInTheDocument();
   });
+
+  describe('reply notice (24-hour window and opt-out)', () => {
+    function openThreadWith(extra, channel = 'whatsapp') {
+      const thread = { ...THREAD, channel, ...extra };
+      api.get.mockImplementation(async (path) => {
+        if (path.startsWith('/messages/threads?')) {
+          return { threads: [thread], counts: { pending: 1, converted: 0, ignored: 0 } };
+        }
+        if (path === '/messages/threads/8') {
+          return {
+            thread,
+            messages: [{
+              id: 1, direction: 'in', body: 'Hey Paul, it’s Luigi', meta: { type: 'text' },
+              status: 'received', created_at: '2026-12-01T18:13:00Z',
+            }],
+          };
+        }
+        return {};
+      });
+    }
+
+    async function openChat() {
+      const user = userEvent.setup();
+      renderInbox();
+      await user.click(await screen.findByText('Luigi'));
+      await screen.findByPlaceholderText('Reply…');
+      return user;
+    }
+
+    it('shows no notice while the customer messaged in the last 24 hours', async () => {
+      openThreadWith({
+        service_window: { open: true, last_inbound_at: '2026-12-01T18:13:00Z', expires_at: '2026-12-02T18:13:00Z' },
+        whatsapp_opted_out: false,
+      });
+      await openChat();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    it('shows no notice when the server sends no window info (older server)', async () => {
+      await openChat();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    it('warns that a typed reply may be refused once 24 hours have passed, but still lets the office send', async () => {
+      openThreadWith({
+        service_window: { open: false, last_inbound_at: '2026-12-01T18:13:00Z', expires_at: '2026-12-02T18:13:00Z' },
+        whatsapp_opted_out: false,
+      });
+      api.post.mockResolvedValue({ message: { id: 2, direction: 'out', body: 'Hello', meta: {}, status: 'sent', created_at: '2026-12-09T10:00:00Z' } });
+      const user = await openChat();
+      const notice = screen.getByRole('status');
+      expect(notice).toHaveTextContent('Their last WhatsApp message was 5m ago.');
+      expect(notice).toHaveTextContent(/within 24 hours of the customer's last message/);
+      expect(notice).not.toHaveTextContent(/asked to stop/);
+
+      await user.type(screen.getByPlaceholderText('Reply…'), 'Hello');
+      const send = screen.getByRole('button', { name: 'Send' });
+      expect(send).toBeEnabled();
+      await user.click(send);
+      await waitFor(() => {
+        expect(api.post).toHaveBeenCalledWith('/messages/threads/8/reply', { body: 'Hello' });
+      });
+    });
+
+    it('says when the customer has never messaged on WhatsApp', async () => {
+      openThreadWith({ service_window: { open: false, last_inbound_at: null, expires_at: null } });
+      await openChat();
+      expect(screen.getByRole('status')).toHaveTextContent('This customer has not messaged on WhatsApp yet.');
+    });
+
+    it('warns when the customer asked to stop WhatsApp messages', async () => {
+      openThreadWith({
+        service_window: { open: true, last_inbound_at: '2026-12-01T18:13:00Z', expires_at: '2026-12-02T18:13:00Z' },
+        whatsapp_opted_out: true,
+      });
+      await openChat();
+      const notice = screen.getByRole('status');
+      expect(notice).toHaveTextContent('This customer asked to stop WhatsApp messages.');
+      expect(notice).not.toHaveTextContent(/within 24 hours/);
+    });
+
+    it('shows both warnings together when both apply', async () => {
+      openThreadWith({
+        service_window: { open: false, last_inbound_at: '2026-12-01T18:13:00Z', expires_at: '2026-12-02T18:13:00Z' },
+        whatsapp_opted_out: true,
+      });
+      await openChat();
+      const notice = screen.getByRole('status');
+      expect(notice).toHaveTextContent('This customer asked to stop WhatsApp messages.');
+      expect(notice).toHaveTextContent(/within 24 hours/);
+    });
+
+    it('never shows the WhatsApp notice on an email chat', async () => {
+      openThreadWith({
+        service_window: { open: false, last_inbound_at: null, expires_at: null },
+        whatsapp_opted_out: true,
+      }, 'email');
+      await openChat();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+  });
 });

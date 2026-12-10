@@ -120,6 +120,48 @@ describe('Customer master record', () => {
     expect(api.put).toHaveBeenCalledWith('/customers/37', expect.objectContaining({ owner_id: 2 }));
   });
 
+  it('shows the WhatsApp permission for each phone number', async () => {
+    api.get.mockImplementation((path) => {
+      if (String(path).includes('/settings/users')) return Promise.resolve({ users: [] });
+      return Promise.resolve({
+        ...DETAIL,
+        whatsapp_consent: [
+          { phone_id: 1, value: '07700 900100', status: 'opted_out', source: 'keyword', has_chat: true },
+        ],
+      });
+    });
+    renderRecord();
+    expect(await screen.findByRole('heading', { name: 'WhatsApp permission' })).toBeInTheDocument();
+    expect(screen.getByText('They replied STOP on WhatsApp.')).toBeInTheDocument();
+    expect(screen.getByLabelText('WhatsApp permission for 07700 900100')).toHaveAttribute('data-value', 'opted_out');
+  });
+
+  it('still opens the record when the server sends no WhatsApp permission list', async () => {
+    renderRecord();
+    expect(await screen.findByRole('heading', { name: 'WhatsApp permission' })).toBeInTheDocument();
+    expect(screen.getByLabelText('WhatsApp permission for 07700 900100')).toHaveAttribute('data-value', 'unset');
+  });
+
+  it('saves a WhatsApp permission change, reloads and confirms it', async () => {
+    const user = userEvent.setup({ delay: null });
+    renderRecord();
+    await screen.findByRole('heading', { name: 'WhatsApp permission' });
+    const loadsBefore = api.get.mock.calls.filter(([path]) => path === '/customers/37').length;
+    await pickSelectOption(user, 'WhatsApp permission for 07700 900100', 'opted_out');
+    expect(api.put).toHaveBeenCalledWith('/customers/37/phones/1/whatsapp-consent', { status: 'opted_out' });
+    expect(await screen.findByText('WhatsApp permission updated')).toBeInTheDocument();
+    expect(api.get.mock.calls.filter(([path]) => path === '/customers/37').length).toBeGreaterThan(loadsBefore);
+  });
+
+  it('shows the server message when a WhatsApp permission change fails', async () => {
+    const user = userEvent.setup({ delay: null });
+    api.put.mockRejectedValue(new Error('Could not save the WhatsApp permission. Please try again.'));
+    renderRecord();
+    await screen.findByRole('heading', { name: 'WhatsApp permission' });
+    await pickSelectOption(user, 'WhatsApp permission for 07700 900100', 'opted_in');
+    expect(await screen.findByText('Could not save the WhatsApp permission. Please try again.')).toBeInTheDocument();
+  });
+
   it('redirects legacy inbox query strings onto the lead workspace', async () => {
     renderRecord('/customers/37?from=inbox');
     expect(await screen.findByText('Lead workspace')).toBeInTheDocument();

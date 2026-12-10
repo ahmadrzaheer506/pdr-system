@@ -7,7 +7,22 @@
 const { Op } = require('sequelize');
 const { logIntegrationEvent, Message } = require('../models');
 
-const GRAPH = 'https://graph.facebook.com/v21.0';
+const DEFAULT_GRAPH_VERSION = 'v21.0';
+
+/**
+ * Meta retires each Graph API version roughly two years after release.
+ * WHATSAPP_GRAPH_VERSION (for example "v23.0") moves to a newer one without a
+ * code change. Anything that is not a version string keeps the default.
+ * @returns {string}
+ */
+function graphVersion() {
+  const raw = String(process.env.WHATSAPP_GRAPH_VERSION || '').trim();
+  return /^v\d{1,3}\.\d{1,2}$/.test(raw) ? raw : DEFAULT_GRAPH_VERSION;
+}
+
+function graphBase() {
+  return `https://graph.facebook.com/${graphVersion()}`;
+}
 
 function isConfigured() {
   return !!(process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID);
@@ -63,7 +78,7 @@ function logWhatsApp(level, event, data = {}) {
 }
 
 async function graphPost(body) {
-  const res = await fetch(`${GRAPH}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
+  const res = await fetch(`${graphBase()}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`,
@@ -245,7 +260,7 @@ async function downloadMedia(mediaId) {
   requireLive();
   const token = process.env.WHATSAPP_ACCESS_TOKEN;
   const headers = { Authorization: `Bearer ${token}` };
-  const metaRes = await fetch(`${GRAPH}/${encodeURIComponent(String(mediaId))}`, { headers });
+  const metaRes = await fetch(`${graphBase()}/${encodeURIComponent(String(mediaId))}`, { headers });
   const meta = await metaRes.json().catch(() => ({}));
   if (!metaRes.ok || !meta.url) {
     const err = new Error((meta.error && meta.error.message) || 'Could not fetch WhatsApp media');
@@ -284,7 +299,7 @@ async function ensureAppSubscription() {
   const waba = process.env.WHATSAPP_BUSINESS_ACCOUNT_ID;
   if (!isConfigured() || !waba) return { skipped: true };
   try {
-    const res = await fetch(`${GRAPH}/${waba}/subscribed_apps`, {
+    const res = await fetch(`${graphBase()}/${waba}/subscribed_apps`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}` },
     });
@@ -326,6 +341,7 @@ module.exports = {
   LOCALHOST_PDF_WARNING,
   MEDIA_FETCH_ERROR,
   canMetaFetchMedia,
+  graphVersion,
   friendlyGraphError,
   isFatalGraphError,
   logWhatsApp,

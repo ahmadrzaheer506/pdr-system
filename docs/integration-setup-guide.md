@@ -327,6 +327,7 @@ Ask your developer for the exact URL and verify token, then (or they do this on 
 3. Verify token: the same `META_VERIFY_TOKEN`.  
 4. Verify and save.  
 5. Subscribe to **messages**.
+6. Also subscribe to **account_update**, **message_template_status_update**, **message_template_quality_update**, **template_category_update**, **phone_number_quality_update** and **account_alerts**. These are Meta's warnings about your account, templates and number. The CRM shows them to office users as a "WhatsApp account warning" notification, so you hear about a problem before the number is restricted.
 
 ### F. Message templates (quotes, invoices, and follow-ups)
 
@@ -347,6 +348,15 @@ WhatsApp only allows free-form messages inside a short **customer-service window
 7. Test with a **staff phone** first. Never use a customer number until that test succeeds.
 
 Until WhatsApp is connected **and** templates (or a 24-hour customer reply) are in place, sending a quote on WhatsApp from the CRM will fail.
+
+### G. Keeping the number safe (permission to message)
+
+WhatsApp restricts business numbers whose messages are blocked or reported. Only message people who agreed to it, and stop when they ask.
+
+- A customer who replies **STOP** is marked **Do not WhatsApp**. The CRM then refuses to send quotes, invoices or follow-ups to that number on WhatsApp. Replying **START**, or changing the permission on the customer record, allows it again.
+- Automatic quote follow-ups use WhatsApp only for customers who have messaged your business number on WhatsApp, chose WhatsApp on the website form, or are marked **Agreed to WhatsApp**. Everyone else gets that follow-up by email.
+- Set the permission per phone number under **WhatsApp permission** on the customer record.
+- In Messages, a note above the reply box tells you when more than 24 hours have passed since the customer's last WhatsApp message.
 
 ---
 
