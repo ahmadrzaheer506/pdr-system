@@ -7,6 +7,7 @@ import { Avatar, PageLoading, useToast, Toast, ConfirmModal, avatarUrl, DEFAULT_
 import ChangePasswordForm from '../components/ChangePasswordForm.jsx';
 import NotificationPrefsForm from '../components/NotificationPrefsForm.jsx';
 import PhotoUploadButton from '../components/PhotoUploadButton.jsx';
+import PageHeader from '../components/PageHeader.jsx';
 
 function roleLabel(role) {
   if (role === ROLES.ADMIN) return 'Owner / Admin';
@@ -166,10 +167,7 @@ export default function Profile() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 pb-10">
-      <div>
-        <h1 className="text-[1.65rem] font-semibold tracking-tight text-slate-900">Profile</h1>
-        <p className="text-sm text-slate-500 mt-1">Your name, photo, sign-in email, password, and Google Calendar.</p>
-      </div>
+      <PageHeader title="Profile" detail="Your name, photo, sign-in email, password, and Google Calendar." />
 
       <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
         <div className="flex flex-col sm:flex-row sm:items-center gap-5">

@@ -140,7 +140,7 @@ function VoiceNotePlayer({ src, mime, dark }) {
 
   return (
     <div
-      className={`mt-0.5 mb-1 flex w-full min-w-0 max-w-full items-center gap-3 rounded-2xl px-2.5 py-2 ${
+      className={`mt-0.5 mb-1 flex w-full min-w-0 items-center gap-3 rounded-xl px-1 py-1 ${
         dark ? 'bg-white/10' : 'bg-slate-50'
       }`}
       role="group"
@@ -197,10 +197,10 @@ function DocumentCard({ href, fileName, mime, dark }) {
   return (
     <a
       href={href}
-      className={`mt-0.5 mb-1 flex w-full min-w-0 max-w-full items-center gap-3 rounded-2xl px-3 py-2.5 no-underline transition ${
+      className={`mt-0.5 mb-1 flex w-full min-w-0 items-center gap-3 rounded-xl px-2.5 py-2 no-underline transition ${
         dark
           ? 'bg-white/10 text-white hover:bg-white/15'
-          : 'bg-slate-50 text-slate-800 ring-1 ring-slate-100 hover:bg-white hover:ring-slate-200'
+          : 'bg-slate-50 text-slate-800 ring-1 ring-slate-200/80 hover:bg-white'
       }`}
       aria-label={`Download ${fileName}`}
     >
@@ -239,11 +239,11 @@ export default function MessageMedia({ customerId, meta, summary, dark }) {
       {kind === 'image' && (
         <button
           type="button"
-          className="mt-0.5 mb-1 block overflow-hidden rounded-2xl ring-1 ring-black/10"
+          className="mt-0.5 mb-1 inline-block max-w-full overflow-hidden rounded-xl ring-1 ring-black/5"
           onClick={() => setViewerOpen(true)}
           aria-label="Open photo"
         >
-          <img src={src} alt="" className="max-h-52 w-auto max-w-full object-contain" />
+          <img src={src} alt="" className="block max-h-64 w-auto max-w-full object-contain" />
         </button>
       )}
       {kind === 'video' && (
@@ -252,7 +252,7 @@ export default function MessageMedia({ customerId, meta, summary, dark }) {
           controls
           playsInline
           preload="metadata"
-          className="mt-0.5 mb-1 max-h-52 w-full max-w-full rounded-2xl bg-black"
+          className="mt-0.5 mb-1 max-h-64 w-full rounded-xl bg-black"
           aria-label="Video"
         >
           <source src={src} type={mime || 'video/mp4'} />

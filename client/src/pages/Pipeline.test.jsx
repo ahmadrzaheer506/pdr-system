@@ -119,14 +119,17 @@ describe('Pipeline board (requirement 4.1)', () => {
 
   it('shows name, address, source, quote and open tasks on a card', async () => {
     render(<MemoryRouter><Pipeline /></MemoryRouter>);
-    expect(await screen.findByText('L-0009 - Dave Whitfield')).toBeInTheDocument();
+    expect(await screen.findByText('Dave Whitfield')).toBeInTheDocument();
+    expect(screen.getByText('L-0009')).toBeInTheDocument();
     expect(screen.getByText('14 Elm Grove, Reading')).toBeInTheDocument();
-    expect(screen.getByText('whatsapp')).toBeInTheDocument();
+    expect(screen.getByText('WhatsApp')).toBeInTheDocument();
     expect(screen.getByText('£2400.00')).toBeInTheDocument();
-    expect(screen.getByText('L-0010 - Priya Nair').closest('a')).toHaveTextContent('£0.00');
+    expect(screen.getByText('Priya Nair').closest('a')).not.toHaveTextContent('£0.00');
+    expect(screen.getByText('L-0010')).toBeInTheDocument();
     expect(screen.getByText('2 tasks')).toBeInTheDocument();
     expect(screen.getAllByText('Updated 2d ago').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('L-0004 - Helen Ackroyd')).toBeInTheDocument();
+    expect(screen.getByText('Helen Ackroyd')).toBeInTheDocument();
+    expect(screen.getByText('L-0004')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /dave whitfield/i })).toHaveAttribute('href', '/leads/9?from=pipeline&lead=9');
     const daveCard = screen.getByRole('link', { name: /dave whitfield/i }).closest('[data-customer-id]');
     const goToLead = [...daveCard.querySelectorAll('a')].find((a) => a.textContent.includes('Go to lead'));
@@ -153,8 +156,8 @@ describe('Pipeline board (requirement 4.1)', () => {
     render(<MemoryRouter><Pipeline /></MemoryRouter>);
     const cards = await screen.findAllByText(/M Iman/);
     expect(cards).toHaveLength(2);
-    expect(screen.getByText('L-0040 - M Iman')).toBeInTheDocument();
-    expect(screen.getByText('L-0041 - M Iman')).toBeInTheDocument();
+    expect(screen.getByText('L-0040')).toBeInTheDocument();
+    expect(screen.getByText('L-0041')).toBeInTheDocument();
     expect(document.querySelector('[data-stage="ENQUIRY"] a[href="/leads/27?from=pipeline&lead=40"]')).toBeTruthy();
     expect(document.querySelector('[data-stage="LOST"] a[href="/leads/27?from=pipeline&lead=41"]')).toBeTruthy();
   });
@@ -290,6 +293,7 @@ describe('Pipeline filters (requirement 4.4)', () => {
       </MemoryRouter>,
     );
     await screen.findByText(/Dave Whitfield/);
+    await user.click(screen.getByRole('button', { name: /show filters/i }));
     await user.click(screen.getByLabelText('Filter by source'));
     await user.click(screen.getByRole('option', { name: 'WhatsApp' }));
     await user.click(screen.getByRole('option', { name: 'Email' }));
@@ -340,41 +344,27 @@ describe('Pipeline filters (requirement 4.4)', () => {
       </MemoryRouter>,
     );
     await screen.findByText(/Dave Whitfield/);
+    await user.click(screen.getByRole('button', { name: /show filters/i }));
     await user.type(screen.getByLabelText(/search pipeline/i), 'Dave');
     await waitFor(() => {
       expect(api.get).toHaveBeenCalledWith('/customers/pipeline/board?q=Dave');
     });
   });
 
-  it('starts with filters open and can collapse and expand', async () => {
-    const originalMatchMedia = window.matchMedia;
-    window.matchMedia = vi.fn().mockImplementation((query) => ({
-      matches: query.includes('1024px'),
-      media: query,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
-    try {
-      const user = userEvent.setup();
-      render(
-        <MemoryRouter initialEntries={['/pipeline?q=Dave']}>
-          <Pipeline />
-        </MemoryRouter>,
-      );
-      expect(await screen.findByLabelText(/search pipeline/i)).toHaveValue('Dave');
-      expect(screen.getByRole('button', { name: /hide filters/i })).toHaveAttribute('aria-expanded', 'true');
-      await user.click(screen.getByRole('button', { name: /hide filters/i }));
-      expect(screen.queryByLabelText(/search pipeline/i)).toBeNull();
-      expect(screen.getByRole('button', { name: /show filters/i })).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.getByText(/1 active/i)).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: /show filters/i }));
-      expect(screen.getByLabelText(/search pipeline/i)).toBeInTheDocument();
-    } finally {
-      window.matchMedia = originalMatchMedia;
-    }
+  it('starts with filters closed and can expand and collapse', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/pipeline?q=Dave']}>
+        <Pipeline />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('button', { name: /show filters/i })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('textbox', { name: /search pipeline/i })).toBeNull();
+    expect(screen.getByText(/1 active/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /show filters/i }));
+    expect(screen.getByLabelText(/search pipeline/i)).toHaveValue('Dave');
+    await user.click(screen.getByRole('button', { name: /hide filters/i }));
+    expect(screen.queryByRole('textbox', { name: /search pipeline/i })).toBeNull();
   });
 
   it('starts with filters collapsed on a mobile viewport', async () => {
@@ -396,7 +386,7 @@ describe('Pipeline filters (requirement 4.4)', () => {
       );
       await screen.findByText(/Dave Whitfield/);
       expect(screen.getByRole('button', { name: /show filters/i })).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.queryByLabelText(/search pipeline/i)).toBeNull();
+      expect(screen.queryByRole('textbox', { name: /search pipeline/i })).toBeNull();
     } finally {
       window.matchMedia = originalMatchMedia;
     }
@@ -411,7 +401,7 @@ describe('Pipeline value and stall (requirement 4.5)', () => {
 
   it('shows the board total and Enquiry → Follow-up column totals, not Paid', async () => {
     render(<MemoryRouter><Pipeline /></MemoryRouter>);
-    expect(await screen.findByTestId('pipeline-value')).toHaveTextContent('Pipeline value £3776.00');
+    expect(await screen.findByTestId('pipeline-value')).toHaveTextContent(/Pipeline value\s*£3776\.00/);
     expect(document.querySelector('[data-stage-value="ENQUIRY"]')).toHaveTextContent('£2900.00');
     expect(document.querySelector('[data-stage-value="FOLLOW_UP"]')).toHaveTextContent('£876.00');
     expect(document.querySelector('[data-stage-value="PAID"]')).toBeNull();

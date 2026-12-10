@@ -10,6 +10,7 @@ import DatePicker from '../components/DatePicker.jsx';
 import SelectMenu from '../components/SelectMenu.jsx';
 import ScrollTabBar from '../components/ScrollTabBar.jsx';
 import ClockOutHandover, { clockOutPhotoSrc } from '../components/ClockOutHandover.jsx';
+import PageHeader from '../components/PageHeader.jsx';
 
 function pad2(n) {
   return String(n).padStart(2, '0');
@@ -152,12 +153,10 @@ export default function Timesheets() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Timesheets</h1>
-        <p className="text-slate-500 text-sm mt-0.5">
-          {tab === 'live' ? 'Who is on site now, and who on today\'s crew has not clocked in.' : 'Hours the lads have clocked, and what each job actually cost.'}
-        </p>
-      </div>
+      <PageHeader
+        title="Timesheets"
+        detail={tab === 'live' ? 'Who is on site now, and who on today\'s crew has not clocked in.' : 'Hours the lads have clocked, and what each job actually cost.'}
+      />
 
       <div className="rounded-lg border border-slate-200 bg-white p-1">
         <ScrollTabBar value={tab} fadeFrom="from-white" trackClassName="gap-1">
@@ -167,7 +166,7 @@ export default function Timesheets() {
               type="button"
               data-tab={t.id}
               onClick={() => setTab(t.id)}
-              className={`shrink-0 whitespace-nowrap rounded-md px-3.5 py-1.5 text-sm font-medium ${tab === t.id ? 'bg-navy-900 text-white' : 'text-slate-500 hover:bg-slate-50'}`}
+              className={`shrink-0 whitespace-nowrap rounded-md px-3.5 py-1.5 text-sm font-medium ${tab === t.id ? 'seg-on' : 'seg-off'}`}
             >
               {t.label}
             </button>

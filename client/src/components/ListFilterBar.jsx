@@ -38,7 +38,7 @@ export default function ListFilterBar({
               type="button"
               data-tab={tab.value}
               onClick={() => onChange(tab.value)}
-              className={`h-full shrink-0 whitespace-nowrap rounded-md px-3 text-sm font-medium ${value === tab.value ? 'bg-navy-900 text-white' : 'text-slate-500 hover:bg-white'}`}
+              className={`h-full shrink-0 whitespace-nowrap rounded-md px-3 text-sm font-medium ${value === tab.value ? 'seg-on' : 'text-slate-500 hover:bg-white'}`}
             >
               {tab.label}
             </button>

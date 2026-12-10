@@ -12,6 +12,7 @@ import DatePicker from '../components/DatePicker.jsx';
 import ContactPickers from '../components/ContactPickers.jsx';
 import CustomerCreateFields, { EMPTY_CUSTOMER_FORM } from '../components/CustomerCreateFields.jsx';
 import { emailFormatError, primaryContactIds } from '../lib/contacts';
+import PageHeader from '../components/PageHeader.jsx';
 
 const INBOX_TABS = [
   {
@@ -131,13 +132,11 @@ export default function Inbox() {
   return (
     <div className="space-y-5">
       <div>
-        <div className="flex items-center justify-between gap-3">
-          <h1 className="min-w-0 text-[1.7rem] font-semibold tracking-tight text-slate-900">Lead Inbox</h1>
+        <PageHeader title="Lead Inbox" detail="Every enquiry, whatever channel it came from. One place, nothing missed.">
           <button type="button" className="btn-primary shrink-0" onClick={() => setAddOpen(true)}>
             <Plus size={16} /> Log enquiry
           </button>
-        </div>
-        <p className="mt-1 text-sm text-slate-500">Every enquiry, whatever channel it came from - one place, nothing missed.</p>
+        </PageHeader>
       </div>
 
       <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3">
@@ -488,7 +487,7 @@ function AddLeadModal({ open, onClose, onSaved, onError }) {
                 aria-checked={mode === tab.id}
                 onClick={() => setMode(tab.id)}
                 className={`px-3 py-1.5 text-sm rounded-md font-medium ${
-                  mode === tab.id ? 'bg-navy-900 text-white' : 'text-slate-500 hover:bg-white'
+                  mode === tab.id ? 'seg-on' : 'seg-off'
                 }`}
               >
                 {tab.label}

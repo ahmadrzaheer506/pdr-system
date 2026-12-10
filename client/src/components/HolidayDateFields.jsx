@@ -19,7 +19,7 @@ export function HolidayKindTabs({ kind, onChange }) {
             aria-checked={kind === tab.id}
             onClick={() => onChange(tab.id)}
             className={`px-3 py-1.5 text-sm rounded-md font-medium ${
-              kind === tab.id ? 'bg-navy-900 text-white' : 'text-slate-500 hover:bg-white'
+              kind === tab.id ? 'seg-on' : 'seg-off'
             }`}
           >
             {tab.label}

@@ -9,6 +9,8 @@ import { leadPath } from '../lib/customerRoutes.js';
 import { leadDisplayName } from '../lib/leads.js';
 import { JOB_STATUSES, JOB_STATUS_LABELS, JOB_PRIORITY_OPTIONS } from '../lib/jobStatus';
 import { ROLES } from '../lib/roles';
+import PageHeader from '../components/PageHeader.jsx';
+import useWideList from '../lib/useWideList.js';
 
 const STATUS_FILTERS = [
   { value: 'ALL', label: 'All' },
@@ -22,25 +24,6 @@ const PRIORITY_FILTERS = [
   { value: 'ALL', label: 'All priorities' },
   ...JOB_PRIORITY_OPTIONS,
 ];
-
-const WIDE_LIST_MQ = '(min-width: 1024px)';
-
-function useWideList() {
-  const [wide, setWide] = useState(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
-    return window.matchMedia(WIDE_LIST_MQ).matches;
-  });
-
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return undefined;
-    const mq = window.matchMedia(WIDE_LIST_MQ);
-    const onChange = () => setWide(mq.matches);
-    mq.addEventListener?.('change', onChange);
-    return () => mq.removeEventListener?.('change', onChange);
-  }, []);
-
-  return wide;
-}
 
 function jobLeadName(job) {
   return leadDisplayName({
@@ -58,31 +41,39 @@ function jobDates(job) {
 }
 
 function JobCard({ job, onOpen }) {
+  const hasValue = job.value != null && job.value !== '';
   return (
     <article className="card p-3.5">
-      <div className="flex items-start justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => onOpen(job.id)}
-          className="min-w-0 text-left font-medium text-slate-800 hover:text-brand-600"
-        >
-          {job.title}
-        </button>
-        <StatusBadge status={job.status} />
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <Link
+            to={leadPath(job.customer_id, 'jobs', job.lead_id)}
+            className="font-semibold text-slate-900 hover:text-brand-600"
+          >
+            {jobLeadName(job)}
+          </Link>
+          <button
+            type="button"
+            onClick={() => onOpen(job.id)}
+            className="mt-0.5 block max-w-full truncate text-left text-sm text-slate-600 hover:text-brand-600"
+          >
+            {job.title}
+          </button>
+        </div>
+        <div className="shrink-0 text-right">
+          {hasValue ? <p className="text-sm font-semibold tabular-nums text-slate-900">{money(job.value)}</p> : null}
+          <div className={hasValue ? 'mt-1' : ''}>
+            <StatusBadge status={job.status} />
+          </div>
+        </div>
       </div>
-      <p className="mt-1.5 text-sm font-medium text-slate-800">{jobDates(job)}</p>
-      <Link
-        to={leadPath(job.customer_id, 'jobs', job.lead_id)}
-        className="mt-1 block text-sm text-slate-600 hover:text-brand-600"
-      >
-        {jobLeadName(job)}
-      </Link>
-      {job.quote_ref ? <p className="mt-0.5 text-sm text-slate-500">From {job.quote_ref}</p> : null}
-      <p className="mt-0.5 text-sm text-slate-500">{job.address || '-'}</p>
-      <p className="mt-0.5 text-sm text-slate-500">{job.crew || 'No crew yet'}</p>
-      {job.value != null && job.value !== '' ? (
-        <p className="mt-1 text-sm font-semibold text-slate-900">{money(job.value)}</p>
-      ) : null}
+      <p className="mt-2 text-sm text-slate-500">{job.address || 'No address'}</p>
+      <p className="mt-0.5 text-sm text-slate-400">
+        {jobDates(job)}
+        {' · '}
+        {job.crew || 'No crew yet'}
+        {job.quote_ref ? ` · ${job.quote_ref}` : ''}
+      </p>
     </article>
   );
 }
@@ -143,10 +134,10 @@ export default function Jobs() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Jobs</h1>
-        <p className="text-slate-500 text-sm mt-0.5">Every job from unscheduled through paid - filter, search, and open the job card.</p>
-      </div>
+      <PageHeader
+        title="Jobs"
+        detail="Every job from unscheduled through paid. Filter, search, and open the job card."
+      />
 
       <ListFilterBar
         tabs={STATUS_FILTERS}

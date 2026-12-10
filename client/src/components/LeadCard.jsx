@@ -7,6 +7,7 @@ import { fmtTimeAgo } from '../lib/api';
 import { leadPath } from '../lib/customerRoutes.js';
 import { leadDisplayName, leadSourceLabel } from '../lib/leads.js';
 import { StatusBadge } from './ui.jsx';
+import ChannelIcon from './ChannelIcon.jsx';
 
 const SOURCE_ICON = {
   whatsapp: MessageCircle,
@@ -58,6 +59,10 @@ const SOURCE_STYLE = {
 
 const FALLBACK_STYLE = SOURCE_STYLE.manual;
 
+function WhatsAppChipMark() {
+  return <ChannelIcon channel="whatsapp" size={14} />;
+}
+
 function Chip({ icon: Icon, children, className }) {
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ring-1 ${className}`}>
@@ -92,9 +97,15 @@ export default function LeadCard({
     <div className="group relative overflow-hidden rounded-2xl bg-white p-4 pl-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] ring-1 ring-slate-200/70 transition hover:ring-slate-300 hover:shadow-md sm:p-5 sm:pl-6">
       <span className={`absolute inset-y-0 left-0 w-1 ${style.rail}`} aria-hidden="true" />
       <div className="flex gap-3.5">
-        <span className={`mt-0.5 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ring-1 ${style.icon}`}>
-          <Icon size={18} strokeWidth={2} />
-        </span>
+        {lead.source === 'whatsapp' ? (
+          <span className="mt-0.5">
+            <ChannelIcon channel="whatsapp" size={44} />
+          </span>
+        ) : (
+          <span className={`mt-0.5 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ring-1 ${style.icon}`}>
+            <Icon size={18} strokeWidth={2} />
+          </span>
+        )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             {href ? (
@@ -121,7 +132,12 @@ export default function LeadCard({
             <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-600 line-clamp-2">{preview}</p>
           ) : null}
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            <Chip icon={Icon} className={style.chip}>{leadSourceLabel(lead.source)}</Chip>
+            <Chip
+              icon={lead.source === 'whatsapp' ? WhatsAppChipMark : Icon}
+              className={style.chip}
+            >
+              {leadSourceLabel(lead.source)}
+            </Chip>
             {lead.created_at ? (
               <Chip icon={Clock} className="bg-slate-50 text-slate-600 ring-slate-200/80">
                 {fmtTimeAgo(lead.created_at)}
@@ -145,7 +161,7 @@ export default function LeadCard({
           {href ? (
             <Link
               to={href}
-              className={`${actionBtn} bg-navy-900 text-white hover:bg-slate-800`}
+              className={`${actionBtn} bg-brand-500 text-white hover:bg-brand-600`}
             >
               Open
               <ArrowUpRight size={13} className="shrink-0" />

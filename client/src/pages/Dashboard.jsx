@@ -9,6 +9,8 @@ import {
 } from 'recharts';
 import { api, money } from '../lib/api';
 import { isoRange } from '../lib/reports.js';
+import { leadPath } from '../lib/customerRoutes.js';
+import { JOB_STATUS_LABELS } from '../lib/jobStatus.js';
 import { PageLoading, useToast, Toast } from '../components/ui.jsx';
 import ReportRangePills from '../components/ReportRangePills.jsx';
 import { useAuth } from '../lib/auth.jsx';
@@ -81,6 +83,17 @@ const EMPTY = {
   customersByStage: [],
   tasks: { open: 0, overdue: 0 },
   invoices: { invoiced: 0, paid: 0, outstanding: 0, overdue: 0, overdue_count: 0 },
+  desk: {
+    visitsToday: { count: 0, items: [] },
+    quotesWaiting: { count: 0, value: 0, items: [] },
+    newEnquiries: 0,
+    messagesPending: 0,
+    messagesUnread: 0,
+    followupsDue: 0,
+    tasksToday: 0,
+    jobsToday: { count: 0, items: [] },
+    holidaysPending: 0,
+  },
 };
 
 const CARD = 'rounded-2xl bg-white p-5 ring-1 ring-slate-200/70 shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
@@ -130,59 +143,71 @@ function LeadTrendTooltip({ active, payload, label }) {
   );
 }
 
-const METRIC_TONES = {
-  orange: {
-    blob: 'bg-gradient-to-br from-orange-100 via-amber-50 to-orange-200/70',
-    icon: 'text-orange-500',
-  },
-  green: {
-    blob: 'bg-gradient-to-br from-emerald-100 via-green-50 to-emerald-200/70',
-    icon: 'text-emerald-500',
-  },
-  rose: {
-    blob: 'bg-gradient-to-br from-rose-100 via-pink-50 to-rose-200/70',
-    icon: 'text-rose-500',
-  },
-  sky: {
-    blob: 'bg-gradient-to-br from-sky-100 via-indigo-50 to-blue-200/70',
-    icon: 'text-sky-500',
-  },
-  amber: {
-    blob: 'bg-gradient-to-br from-amber-100 via-yellow-50 to-orange-100',
-    icon: 'text-amber-500',
-  },
-  violet: {
-    blob: 'bg-gradient-to-br from-violet-100 via-indigo-50 to-blue-100',
-    icon: 'text-indigo-500',
-  },
-};
-
-function MetricCard({ label, value, sub, icon: Icon, tone = 'sky', to }) {
-  const t = METRIC_TONES[tone] || METRIC_TONES.sky;
+function MetricCard({ label, value, sub, icon: Icon, to }) {
   const body = (
     <>
-      {Icon ? (
-        <span
-          aria-hidden="true"
-          className={`pointer-events-none absolute -right-10 -top-12 flex h-28 w-28 rotate-[30deg] items-end justify-start rounded-[1.65rem] pb-7 pl-7 ${t.blob}`}
-        >
-          <Icon size={18} strokeWidth={2.25} className={`-rotate-[30deg] ${t.icon}`} />
-        </span>
-      ) : null}
-      <div className="relative z-10 min-w-0 pr-16">
-        <div className="text-[1.65rem] font-bold leading-none tracking-tight text-slate-900 tabular-nums">
-          {value}
-        </div>
-        <p className="mt-1.5 text-sm font-medium text-slate-500">{label}</p>
-        {sub ? <p className="mt-0.5 text-[11px] leading-snug text-slate-400">{sub}</p> : null}
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-[13px] font-medium text-slate-500">{label}</p>
+        {Icon ? (
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-slate-500 ring-1 ring-slate-200/80">
+            <Icon size={15} />
+          </span>
+        ) : null}
       </div>
+      <div className="mt-3 text-[1.65rem] font-semibold leading-none tracking-tight text-slate-900 tabular-nums">
+        {value}
+      </div>
+      {sub ? <p className="mt-2 text-[12px] leading-snug text-slate-400">{sub}</p> : null}
     </>
   );
-  const cls = `group relative overflow-hidden rounded-2xl bg-white px-5 py-5 min-h-[6.75rem] shadow-[0_8px_24px_rgba(15,23,42,0.05)] ring-1 ring-slate-100/90 ${
-    to ? 'transition hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(15,23,42,0.09)]' : ''
+  const cls = `rounded-2xl bg-white px-4 py-4 ring-1 ring-slate-200/70 shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${
+    to ? 'transition hover:ring-slate-300 hover:shadow-md' : ''
   }`;
   if (to) return <Link to={to} className={cls}>{body}</Link>;
   return <div className={cls}>{body}</div>;
+}
+
+function clockTime(iso) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+}
+
+function DeskPanel({ title, hint, to, action, children }) {
+  return (
+    <section className={`${CARD} flex min-h-[15.5rem] flex-col`}>
+      <div className="mb-3 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="font-semibold text-slate-900">{title}</h2>
+          <p className="mt-0.5 text-xs text-slate-400">{hint}</p>
+        </div>
+        <Link to={to} className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-slate-500 hover:text-brand-600">
+          {action}
+          <ArrowUpRight size={14} />
+        </Link>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+    </section>
+  );
+}
+
+function QueueLink({ label, value, detail, to }) {
+  const waiting = Number(value) > 0;
+  return (
+    <Link
+      to={to}
+      className="flex items-center justify-between gap-3 rounded-xl bg-white px-3.5 py-3 ring-1 ring-slate-200/80 transition hover:ring-slate-300"
+    >
+      <span className="min-w-0">
+        <span className="block text-[13px] font-medium text-slate-700">{label}</span>
+        {detail ? <span className="mt-0.5 block truncate text-[11px] text-slate-400">{detail}</span> : null}
+      </span>
+      <span className={`text-lg font-semibold tabular-nums ${waiting ? 'text-slate-900' : 'text-slate-300'}`}>
+        {value}
+      </span>
+    </Link>
+  );
 }
 
 function StageBars({ rows, maxCount }) {
@@ -276,6 +301,10 @@ export default function Dashboard() {
   const rangeHint = `Last ${loadedRange || range} days`;
   const refreshing = loadedRange != null && loadedRange !== range;
   const window = isoRange(loadedRange || range);
+  const desk = data.desk || EMPTY.desk;
+  const visitsToday = desk.visitsToday || EMPTY.desk.visitsToday;
+  const quotesWaiting = desk.quotesWaiting || EMPTY.desk.quotesWaiting;
+  const jobsToday = desk.jobsToday || EMPTY.desk.jobsToday;
 
   return (
     <div className="space-y-6 pb-10">
@@ -284,9 +313,108 @@ export default function Dashboard() {
           <h1 className="text-[1.85rem] font-semibold leading-tight tracking-tight text-slate-900">
             {timeOfDay()}, {greetingName(user?.name)}
           </h1>
-          <p className="mt-1.5 text-[15px] text-slate-500">Here&apos;s how the business is doing.</p>
+          <p className="mt-1.5 text-[15px] text-slate-500">Today&apos;s work, then the numbers for this window.</p>
         </div>
         <ReportRangePills value={range} onChange={setRange} />
+      </div>
+
+      <div className="grid items-stretch gap-4 xl:grid-cols-3">
+        <DeskPanel title="Visits today" hint={`${visitsToday.count || 0} booked`} to="/visits" action="Diary">
+          {visitsToday.items?.length ? (
+            <ul className="space-y-0.5">
+              {visitsToday.items.map((visit) => (
+                <li key={visit.id}>
+                  <Link
+                    to={visit.customer_id ? leadPath(visit.customer_id, 'visits', visit.lead_id) : '/visits'}
+                    className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-slate-50"
+                  >
+                    <span className="w-12 shrink-0 text-[12px] font-medium tabular-nums text-slate-500">
+                      {clockTime(visit.start)}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-medium text-slate-800">
+                        {visit.customer_name || visit.title}
+                      </span>
+                      <span className="block truncate text-[12px] text-slate-400">
+                        {visit.address || visit.title}
+                      </span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="flex flex-1 items-center text-sm text-slate-400">Nothing booked today.</p>
+          )}
+        </DeskPanel>
+
+        <DeskPanel
+          title="Quotes waiting"
+          hint={quotesWaiting.count ? `${money(quotesWaiting.value)} still with customers` : 'Nothing sent and waiting'}
+          to="/quotes"
+          action="Quotes"
+        >
+          {quotesWaiting.items?.length ? (
+            <ul className="space-y-0.5">
+              {quotesWaiting.items.map((quote) => (
+                <li key={quote.id}>
+                  <Link
+                    to={quote.customer_id ? leadPath(quote.customer_id, 'quotes', quote.lead_id) : '/quotes'}
+                    className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-slate-50"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium text-slate-800">{quote.ref}</span>
+                      <span className="block truncate text-[12px] text-slate-400">{quote.customer_name}</span>
+                    </span>
+                    <span className="shrink-0 text-[13px] font-medium tabular-nums text-slate-700">{money(quote.total)}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="flex flex-1 items-center text-sm text-slate-400">No quotes are waiting on a decision.</p>
+          )}
+        </DeskPanel>
+
+        <DeskPanel title="On the tools" hint={`${jobsToday.count || 0} live jobs`} to="/schedule" action="Schedule">
+          {jobsToday.items?.length ? (
+            <ul className="space-y-0.5">
+              {jobsToday.items.map((job) => (
+                <li key={job.id}>
+                  <Link
+                    to={job.customer_id ? leadPath(job.customer_id, 'jobs') : '/jobs'}
+                    className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-slate-50"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium text-slate-800">{job.title}</span>
+                      <span className="block truncate text-[12px] text-slate-400">{job.customer_name}</span>
+                    </span>
+                    <span className="shrink-0 text-[11px] font-medium text-slate-500">
+                      {JOB_STATUS_LABELS[job.status] || job.status}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="flex flex-1 items-center text-sm text-slate-400">No crew booked on a live job today.</p>
+          )}
+        </DeskPanel>
+      </div>
+
+      <div className={`grid grid-cols-2 gap-3 ${desk.holidaysPending ? 'xl:grid-cols-5' : 'lg:grid-cols-4'}`}>
+        <QueueLink label="New enquiries" value={desk.newEnquiries || 0} detail="Still in the inbox" to="/inbox" />
+        <QueueLink
+          label="Chats to review"
+          value={desk.messagesPending || 0}
+          detail={desk.messagesUnread ? `${desk.messagesUnread} unread` : 'WhatsApp, Facebook, email'}
+          to="/messages"
+        />
+        <QueueLink label="Follow-ups due" value={desk.followupsDue || 0} detail="Quote chases ready to send" to="/tasks?when=today" />
+        <QueueLink label="Tasks due today" value={desk.tasksToday || 0} detail="Open work due today" to="/tasks?when=today" />
+        {desk.holidaysPending ? (
+          <QueueLink label="Holiday requests" value={desk.holidaysPending} detail="Waiting for a decision" to="/holidays" />
+        ) : null}
       </div>
 
       <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 ${refreshing ? 'opacity-60' : ''} transition-opacity`}>

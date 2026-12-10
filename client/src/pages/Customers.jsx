@@ -6,6 +6,8 @@ import { PageLoading, EmptyState, ConfirmModal, useToast, Toast } from '../compo
 import NewCustomerModal from '../components/NewCustomerModal.jsx';
 import ListFilterBar from '../components/ListFilterBar.jsx';
 import { leadSourceLabel } from '../lib/leads.js';
+import PageHeader from '../components/PageHeader.jsx';
+import useWideList from '../lib/useWideList.js';
 
 const TYPE_FILTERS = [
   { value: 'ALL', label: 'All' },
@@ -33,25 +35,6 @@ const SOURCE_BADGE = {
   sms: 'bg-pink-50 text-pink-700',
   manual: 'bg-slate-100 text-slate-600',
 };
-
-const WIDE_LIST_MQ = '(min-width: 1024px)';
-
-function useWideList() {
-  const [wide, setWide] = useState(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
-    return window.matchMedia(WIDE_LIST_MQ).matches;
-  });
-
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return undefined;
-    const mq = window.matchMedia(WIDE_LIST_MQ);
-    const onChange = () => setWide(mq.matches);
-    mq.addEventListener?.('change', onChange);
-    return () => mq.removeEventListener?.('change', onChange);
-  }, []);
-
-  return wide;
-}
 
 function siteLine(c) {
   return [c.address, c.postcode].filter(Boolean).join(', ') || '-';
@@ -102,11 +85,14 @@ function CustomerCard({ customer, onDelete }) {
     <article className="card p-3.5">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <Link to={`/customers/${customer.id}`} className="font-medium text-slate-800 hover:text-brand-600">
+          <Link to={`/customers/${customer.id}`} className="font-semibold text-slate-900 hover:text-brand-600">
             {customer.name}
           </Link>
           {customer.customer_type === 'commercial' && customer.company_name ? (
             <p className="mt-0.5 truncate text-xs text-slate-400">{customer.company_name}</p>
+          ) : null}
+          {Number(customer.quoted_value) > 0 ? (
+            <p className="mt-1 text-sm font-semibold tabular-nums text-slate-900">{money(customer.quoted_value)}</p>
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -117,11 +103,8 @@ function CustomerCard({ customer, onDelete }) {
       <p className="mt-2 text-sm text-slate-600">{customer.phone || '-'}</p>
       <p className="mt-0.5 truncate text-sm text-slate-600">{customer.email || '-'}</p>
       <p className="mt-0.5 truncate text-sm text-slate-500">{siteLine(customer)}</p>
-      <div className="mt-2 flex items-center justify-between gap-2">
+      <div className="mt-2">
         <SourceBadge source={customer.source} />
-        <span className="text-sm font-medium tabular-nums text-slate-800">
-          {Number(customer.quoted_value) > 0 ? money(customer.quoted_value) : ''}
-        </span>
       </div>
     </article>
   );
@@ -173,13 +156,11 @@ export default function Customers() {
   return (
     <div className="space-y-5">
       <div>
-        <div className="flex items-center justify-between gap-3">
-          <h1 className="min-w-0 text-2xl font-bold text-slate-900">Customers</h1>
+        <PageHeader title="Customers" detail="Every customer record, domestic and commercial, in one list.">
           <button type="button" className="btn-primary shrink-0" onClick={() => setCreateOpen(true)}>
             <Plus size={16} /> New customer
           </button>
-        </div>
-        <p className="mt-0.5 text-sm text-slate-500">Every customer record - domestic and commercial - in one list.</p>
+        </PageHeader>
       </div>
 
       <ListFilterBar

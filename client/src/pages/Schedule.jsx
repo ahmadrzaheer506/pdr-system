@@ -9,6 +9,7 @@ import JobModal from '../components/JobModal.jsx';
 import AiAssistant from '../components/AiAssistant.jsx';
 import TeamAvailability from '../components/TeamAvailability.jsx';
 import { addIsoDays, localIsoDate, parseIsoDate } from '../lib/schedule';
+import PageHeader from '../components/PageHeader.jsx';
 
 export default function Schedule() {
   const [anchorDate, setAnchorDate] = useState(() => new Date());
@@ -59,12 +60,10 @@ export default function Schedule() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-end justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-[1.7rem] font-semibold tracking-tight text-slate-900">Schedule & AI Assistant</h1>
-          <p className="text-slate-500 text-sm mt-1">Speak or type tomorrow's situation - the assistant proposes a schedule from real job & staff data.</p>
-        </div>
-      </div>
+      <PageHeader
+        title="Schedule & AI Assistant"
+        detail="Speak or type tomorrow's situation. The assistant proposes a schedule from real job and staff data."
+      />
 
       <AiAssistant proposeDate={proposeDate} setProposeDate={setProposeDate} onApproved={() => { loadWeek(); show('Schedule approved and live'); }} show={show} />
 

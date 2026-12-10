@@ -6,7 +6,8 @@ import { fmtDateTime, fmtTimeAgo } from '../lib/api';
 import { TIMELINE_LABELS, timelineChannelLabel, timelineStatusLabel } from '../lib/timeline';
 import { websiteEnquiryView } from '../lib/websiteEnquiry.js';
 import WebsiteEnquiryDetails from './WebsiteEnquiryDetails.jsx';
-import MessageMedia, { shouldHideMediaCaption } from './MessageMedia.jsx';
+import ChannelIcon from './ChannelIcon.jsx';
+import MessageMedia, { mediaKind, mediaUrl, shouldHideMediaCaption } from './MessageMedia.jsx';
 import MessageReactionBadge from './MessageReactionBadge.jsx';
 import { foldEditPlaceholders, isEditedMessage, reactionEmojis, friendlyWhatsAppBody } from '../lib/whatsappMessage.js';
 
@@ -48,6 +49,32 @@ const BADGE = {
   invoice: 'bg-orange-50 text-orange-700',
 };
 
+const BRANDED_CHANNELS = new Set(['whatsapp', 'facebook', 'facebook_lead', 'email', 'sms']);
+const URL_SPLIT = /(https?:\/\/[^\s]+)/gi;
+
+function MessageBody({ text, out }) {
+  const parts = String(text).split(URL_SPLIT);
+  return (
+    <p className="min-w-0 break-words whitespace-pre-wrap">
+      {parts.map((part, index) => (
+        /^https?:\/\//i.test(part) ? (
+          <a
+            key={index}
+            href={part.replace(/[),.]+$/, '')}
+            target="_blank"
+            rel="noreferrer"
+            className={out ? 'font-medium text-white underline decoration-white/50 underline-offset-2' : 'font-medium text-sky-700 underline decoration-sky-300 underline-offset-2'}
+          >
+            {part}
+          </a>
+        ) : (
+          <React.Fragment key={index}>{part}</React.Fragment>
+        )
+      ))}
+    </p>
+  );
+}
+
 function MessageBubble({ item, customerId }) {
   const out = item.meta?.direction === 'out';
   const channel = item.meta?.channel || 'message';
@@ -58,15 +85,25 @@ function MessageBubble({ item, customerId }) {
   const Icon = icons[channel] || MessageCircle;
   const lead = { source: item.meta?.channel, message: item.summary, meta: item.meta };
   const enquiry = websiteEnquiryView(lead);
-  const bubbleWidth = enquiry ? 'w-full max-w-full' : 'w-full max-w-full sm:max-w-[85%]';
   const summary = humanMessageSummary(item.summary, item.meta);
+  const kind = mediaKind(item.meta, summary);
+  const hasFile = Boolean(mediaUrl(customerId, item.meta));
+  const wideMedia = hasFile && (kind === 'audio' || kind === 'document' || kind === 'video');
+  const photo = hasFile && kind === 'image';
+  const bubbleWidth = enquiry
+    ? 'w-full max-w-full'
+    : wideMedia
+      ? 'w-[min(100%,22rem)]'
+      : photo
+        ? 'w-fit max-w-[min(100%,18rem)]'
+        : 'w-fit max-w-[min(100%,26rem)]';
   const reacted = reactionEmojis(item.meta).length > 0;
   return (
     <div className={`flex ${out ? 'justify-end' : 'justify-start'} ${reacted ? 'mb-2' : ''}`}>
-      <div className={`relative ${bubbleWidth} min-w-0 rounded-xl px-3 py-2.5 text-sm sm:px-3.5 ${out ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-800'}`}>
-        <div className={`flex items-center gap-1.5 text-[11px] mb-1 flex-wrap ${out ? 'text-white/70' : 'text-slate-500'}`}>
-          <Icon size={11} />
-          <span>{timelineChannelLabel(item)}</span>
+      <div className={`relative ${bubbleWidth} min-w-0 rounded-2xl px-3 py-2 text-sm shadow-sm sm:px-3.5 sm:py-2.5 ${out ? 'rounded-br-md bg-emerald-600 text-white' : 'rounded-bl-md border border-slate-200 bg-white text-slate-800'}`}>
+        <div className={`mb-1 flex flex-wrap items-center gap-1.5 text-[11px] ${out ? 'text-white/75' : 'text-slate-500'}`}>
+          {BRANDED_CHANNELS.has(channel) ? <ChannelIcon channel={channel} size={14} /> : <Icon size={11} />}
+          <span className="font-medium">{timelineChannelLabel(item)}</span>
           {statusLabel && (
             <span className={failed ? (out ? 'text-red-200' : 'text-red-600') : ''}>· {statusLabel}</span>
           )}
@@ -78,7 +115,7 @@ function MessageBubble({ item, customerId }) {
           <>
             <MessageMedia customerId={customerId} meta={item.meta} summary={summary} dark={out} />
             {summary && !shouldHideMediaCaption(summary, item.meta, customerId) && (
-              <p className="min-w-0 break-words whitespace-pre-wrap">{summary}</p>
+              <MessageBody text={summary} out={out} />
             )}
           </>
         )}
@@ -129,7 +166,7 @@ export default function CustomerTimeline({ items, customerId }) {
   }
   return (
     <div
-      className="space-y-3 sm:max-h-[32rem] sm:overflow-y-auto sm:overscroll-contain sm:pr-1"
+      className="space-y-2.5 p-1.5 sm:max-h-[32rem] sm:overflow-y-auto sm:overscroll-contain sm:[scrollbar-width:thin]"
       role="region"
       aria-label="Activity timeline"
     >

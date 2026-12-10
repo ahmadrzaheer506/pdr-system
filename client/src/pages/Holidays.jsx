@@ -15,6 +15,7 @@ import {
 } from '../lib/holidays.js';
 import { localIsoDate } from '../lib/schedule';
 import ScrollTabBar from '../components/ScrollTabBar.jsx';
+import PageHeader from '../components/PageHeader.jsx';
 
 const PAGE_TABS = [
   { id: 'calendar', label: 'Calendar' },
@@ -59,16 +60,14 @@ export default function Holidays() {
   return (
     <div className="space-y-5">
       <div>
-        <div className="flex items-center justify-between gap-3">
-          <h1 className="min-w-0 text-2xl font-bold text-slate-900">Staff Holidays</h1>
+        <PageHeader
+          title="Staff Holidays"
+          detail={`${data.notice_days} days' notice is required when the lads request. Office can book emergency or compassionate leave without that wait.`}
+        >
           <button type="button" className="btn-primary shrink-0" onClick={() => setBookOpen(true)}>
             <Plus size={16} /> Book holiday
           </button>
-        </div>
-        <p className="mt-0.5 text-sm text-slate-500">
-          {data.notice_days} days&apos; notice is required when the lads request.
-          Office can book emergency or compassionate leave without that wait.
-        </p>
+        </PageHeader>
       </div>
 
       <div className="max-w-full rounded-lg border border-slate-200 bg-white p-1">
@@ -79,7 +78,7 @@ export default function Holidays() {
               type="button"
               data-tab={tab.id}
               onClick={() => setPage(tab.id)}
-              className={`shrink-0 whitespace-nowrap rounded-md px-3.5 py-1.5 text-sm font-medium ${page === tab.id ? 'bg-navy-900 text-white' : 'text-slate-500 hover:bg-slate-50'}`}
+              className={`shrink-0 whitespace-nowrap rounded-md px-3.5 py-1.5 text-sm font-medium ${page === tab.id ? 'seg-on' : 'seg-off'}`}
             >
               {tab.label}
             </button>
@@ -99,7 +98,7 @@ export default function Holidays() {
                   type="button"
                   data-tab={tab.id}
                   onClick={() => setStatus(tab.id)}
-                  className={`shrink-0 whitespace-nowrap rounded-md px-3.5 py-1.5 text-sm font-medium ${status === tab.id ? 'bg-navy-900 text-white' : 'text-slate-500 hover:bg-slate-50'}`}
+                  className={`shrink-0 whitespace-nowrap rounded-md px-3.5 py-1.5 text-sm font-medium ${status === tab.id ? 'seg-on' : 'seg-off'}`}
                 >
                   {tab.label}
                 </button>

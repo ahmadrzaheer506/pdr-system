@@ -5,7 +5,10 @@
  * live pipeline value, generated lists, and Director-only job profitability.
  */
 const { Op, fn, col, literal, where: sqlWhere } = require('sequelize');
-const { Lead, Quote, Customer, Job, Invoice, Timesheet, User, Appointment, Task } = require('./models');
+const {
+  Lead, Quote, Customer, Job, Invoice, Timesheet, User, Appointment, Task,
+  WhatsAppThread, Followup, HolidayRequest,
+} = require('./models');
 const { STAGES, ACTIVE_PIPELINE_STAGES, STAGE_LABELS } = require('./services/pipeline');
 const { LEAD_PIPELINE_VALUE_SQL } = require('./pipelineFilters');
 const invoicePayments = require('./invoicePayments');
@@ -233,8 +236,137 @@ function fillDailyTrend(fromIso, toIso, points) {
 }
 
 /**
+ * What the office should act on today. Live counts, not limited to the
+ * dashboard date window: today's visits, sent quotes still waiting, new
+ * enquiries, chats, follow-ups, tasks due today, jobs on site, and holiday
+ * requests waiting for a decision.
+ */
+async function officeDesk(todayIso) {
+  const dayStart = zoneDayStart(todayIso);
+  const dayEnd = zoneDayEnd(todayIso);
+  const visitWhere = {
+    start: { [Op.between]: [dayStart, dayEnd] },
+    status: { [Op.ne]: 'cancelled' },
+  };
+  const waitingWhere = { status: 'sent' };
+  const jobWhere = {
+    status: { [Op.in]: ['SCHEDULED', 'IN_PROGRESS'] },
+    [Op.and]: [
+      { [Op.or]: [{ start_date: { [Op.is]: null } }, { start_date: { [Op.lte]: todayIso } }] },
+      { [Op.or]: [{ end_date: { [Op.is]: null } }, { end_date: { [Op.gte]: todayIso } }] },
+    ],
+  };
+  const [
+    visits,
+    visitRows,
+    waitingCount,
+    waitingValue,
+    waitingRows,
+    newEnquiries,
+    messagesPending,
+    messagesUnread,
+    followupsDue,
+    tasksToday,
+    jobsOnSite,
+    jobRows,
+    holidaysPending,
+  ] = await Promise.all([
+    Appointment.count({ where: visitWhere }),
+    Appointment.findAll({
+      where: visitWhere,
+      attributes: ['id', 'title', 'start', 'address', 'customer_id', 'lead_id'],
+      include: [{ model: Customer, attributes: ['name'] }],
+      order: [['start', 'ASC'], ['id', 'ASC']],
+      limit: 4,
+    }),
+    Quote.count({ where: waitingWhere }),
+    Quote.sum('total', { where: waitingWhere }),
+    Quote.findAll({
+      where: waitingWhere,
+      attributes: ['id', 'ref', 'total', 'customer_id', 'lead_id', 'sent_at'],
+      include: [{ model: Customer, attributes: ['name'] }],
+      order: [['sent_at', 'ASC'], ['id', 'ASC']],
+      limit: 4,
+    }),
+    Lead.count({ where: { status: 'NEW' } }),
+    WhatsAppThread.count({ where: { status: 'pending' } }),
+    WhatsAppThread.count({
+      where: { status: { [Op.ne]: 'ignored' }, unread_count: { [Op.gt]: 0 } },
+    }),
+    Followup.count({ where: { status: 'pending', scheduled_at: { [Op.lte]: dayEnd } } }),
+    Task.count({ where: { status: 'open', due_date: todayIso } }),
+    Job.count({ where: jobWhere }),
+    Job.findAll({
+      where: jobWhere,
+      attributes: ['id', 'title', 'status', 'customer_id'],
+      include: [{ model: Customer, attributes: ['name'] }],
+      order: [['start_date', 'ASC'], ['id', 'ASC']],
+      limit: 4,
+    }),
+    HolidayRequest.count({ where: { status: 'pending' } }),
+  ]);
+
+  const named = (row) => {
+    const plain = plainRow(row);
+    return plain.Customer?.name || plain.customer?.name || '';
+  };
+
+  return {
+    visitsToday: {
+      count: visits,
+      items: visitRows.map((row) => {
+        const plain = plainRow(row);
+        return {
+          id: plain.id,
+          title: plain.title,
+          start: plain.start,
+          address: plain.address || '',
+          customer_id: plain.customer_id,
+          lead_id: plain.lead_id || null,
+          customer_name: named(row),
+        };
+      }),
+    },
+    quotesWaiting: {
+      count: waitingCount,
+      value: roundMoney(waitingValue || 0),
+      items: waitingRows.map((row) => {
+        const plain = plainRow(row);
+        return {
+          id: plain.id,
+          ref: plain.ref,
+          total: roundMoney(plain.total),
+          customer_id: plain.customer_id,
+          lead_id: plain.lead_id || null,
+          customer_name: named(row),
+        };
+      }),
+    },
+    newEnquiries,
+    messagesPending,
+    messagesUnread,
+    followupsDue,
+    tasksToday,
+    jobsToday: {
+      count: jobsOnSite,
+      items: jobRows.map((row) => {
+        const plain = plainRow(row);
+        return {
+          id: plain.id,
+          title: plain.title,
+          status: plain.status,
+          customer_id: plain.customer_id,
+          customer_name: named(row),
+        };
+      }),
+    },
+    holidaysPending,
+  };
+}
+
+/**
  * Home dashboard payload: 14.1 metrics plus visits, quotes, job average,
- * charts, open tasks, and invoice balances.
+ * charts, open tasks, invoice balances, and today's office desk.
  */
 async function dashboardHome(fromDt, toDt, { from, to, today } = {}) {
   const fromIso = from || isoDay(fromDt);
@@ -252,6 +384,7 @@ async function dashboardHome(fromDt, toDt, { from, to, today } = {}) {
     overdueTasks,
     invoices,
     invoiceRange,
+    desk,
   ] = await Promise.all([
     leadVolume(fromDt, toDt, { includeTrend: true }),
     winLoss(fromDt, toDt, { includeCustomers: false }),
@@ -283,6 +416,7 @@ async function dashboardHome(fromDt, toDt, { from, to, today } = {}) {
     Task.count({ where: { status: 'open', due_date: { [Op.lt]: todayIso } } }),
     invoicePayments.balanceSummary(),
     invoicePayments.rangeTotals(fromDt, toDt, { from: fromIso, to: toIso }),
+    officeDesk(todayIso),
   ]);
 
   const quotesSent = quotesIssued.quotesSent;
@@ -319,6 +453,7 @@ async function dashboardHome(fromDt, toDt, { from, to, today } = {}) {
       overdue: invoices.overdue,
       overdue_count: invoices.overdue_count,
     },
+    desk,
   };
 }
 

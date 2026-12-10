@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Check, ChevronDown, Clock, MapPin, Search, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Clock, MapPin, Search, SlidersHorizontal, X } from 'lucide-react';
 import { money, fmtTimeAgo, api } from '../lib/api';
 import { EmptyState, PageLoading, Toast, useToast } from '../components/ui.jsx';
 import LostReasonModal from '../components/LostReasonModal.jsx';
@@ -12,17 +12,10 @@ import { gateFromError, runStageGateAction } from '../lib/stageGate';
 import { ROLES } from '../lib/roles';
 import { stallLevel, sumPipelineTotals } from '../lib/pipelineBoard.js';
 import { leadPath } from '../lib/customerRoutes.js';
-import { leadDisplayName } from '../lib/leads.js';
+import { leadSourceLabel } from '../lib/leads.js';
+import PageHeader, { PageFigure } from '../components/PageHeader.jsx';
 import SelectMenu from '../components/SelectMenu.jsx';
 import DatePicker from '../components/DatePicker.jsx';
-
-/** Filters start open from Tailwind `lg` (1024px); phones and tablets start collapsed. */
-const FILTERS_OPEN_MQ = '(min-width: 1024px)';
-
-function filtersStartOpen() {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
-  return window.matchMedia(FILTERS_OPEN_MQ).matches;
-}
 
 const COL_META = {
   ENQUIRY: { color: '#64748b', wash: 'bg-slate-50' },
@@ -100,7 +93,7 @@ function SourceMultiSelect({ selected, onToggle, onClearOne, onClearAll }) {
   }, [open]);
 
   return (
-    <div className="text-xs text-slate-500 flex flex-col gap-1 min-w-[220px] w-72 max-w-full" ref={rootRef}>
+    <div className="flex min-w-0 w-full flex-col gap-1.5 text-[11px] font-medium text-slate-500" ref={rootRef}>
       Source
       <div className="relative">
         <div
@@ -208,7 +201,8 @@ function PipelineFilters({ params, setParams, owners, customers }) {
   const [minDraft, setMinDraft] = useState(urlMin);
   const [maxDraft, setMaxDraft] = useState(urlMax);
   const [qDraft, setQDraft] = useState(urlQ);
-  const [open, setOpen] = useState(filtersStartOpen);
+  const [open, setOpen] = useState(false);
+  const [settled, setSettled] = useState(false);
   const minTimer = useRef(null);
   const maxTimer = useRef(null);
   const qTimer = useRef(null);
@@ -216,6 +210,21 @@ function PipelineFilters({ params, setParams, owners, customers }) {
   useEffect(() => { setMinDraft(urlMin); }, [urlMin]);
   useEffect(() => { setMaxDraft(urlMax); }, [urlMax]);
   useEffect(() => { setQDraft(urlQ); }, [urlQ]);
+
+  useEffect(() => {
+    if (!open) {
+      setSettled(false);
+      return undefined;
+    }
+    const reduce = typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce) {
+      setSettled(true);
+      return undefined;
+    }
+    const timer = setTimeout(() => setSettled(true), 300);
+    return () => clearTimeout(timer);
+  }, [open]);
 
   const write = (mutate) => {
     const next = new URLSearchParams(params);
@@ -271,172 +280,168 @@ function PipelineFilters({ params, setParams, owners, customers }) {
   ].filter(Boolean).length;
   const filtered = filterCount > 0;
 
+  const field = 'flex min-w-0 flex-col gap-1.5 text-[11px] font-medium text-slate-500';
+
   return (
-    <div className="card overflow-hidden">
-      <div className="flex items-center gap-2 px-3 py-2.5">
+    <div className={`card ${open && settled ? 'overflow-visible' : 'overflow-hidden'}`}>
+      <div className="flex items-center gap-2 px-3 py-2.5 sm:px-4">
         <button
           type="button"
-          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+          className="group flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-slate-100"
           aria-expanded={open}
           aria-controls="pipeline-filters"
           aria-label={open ? 'Hide filters' : 'Show filters'}
           onClick={() => setOpen((v) => !v)}
         >
-          <ChevronDown
-            size={16}
-            className={`shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`}
-          />
-          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Filters</span>
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600 transition-colors group-hover:bg-white group-hover:text-slate-800">
+            <SlidersHorizontal size={15} />
+          </span>
+          <span className="text-sm font-semibold text-slate-800">Filters</span>
           {!open && filtered ? (
             <span className="truncate text-xs font-medium text-slate-500">
               {filterCount} active{urlQ.trim() ? ` · “${urlQ.trim()}”` : ''}
             </span>
           ) : null}
+          <ChevronDown
+            size={16}
+            className={`ml-auto shrink-0 text-slate-400 transition-transform duration-300 ${open ? 'rotate-180' : ''}`}
+          />
         </button>
         {filtered ? (
           <button
             type="button"
-            className="shrink-0 text-xs font-medium text-brand-600 hover:text-brand-700"
+            className="shrink-0 rounded-lg px-2 py-1 text-xs font-medium text-brand-600 hover:bg-brand-50 hover:text-brand-700"
             onClick={clearFilters}
           >
             Clear filters
           </button>
         ) : null}
       </div>
-      {open ? (
-        <div id="pipeline-filters" className="space-y-3 border-t border-slate-100 px-3 py-3">
-          <div className="flex items-end gap-2 flex-wrap">
-            <label className="text-xs text-slate-500 flex flex-col gap-1 min-w-[220px] w-72 max-w-full">
-              Search
-              <div className="relative">
-                <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+      <div className={`filter-collapse ${open ? 'is-open' : ''} ${open && settled ? 'is-settled' : ''}`}>
+        <div
+          id="pipeline-filters"
+          className="filter-collapse-inner"
+          aria-hidden={open ? undefined : true}
+          {...(open ? {} : { inert: '' })}
+        >
+          <div className="space-y-3 border-t border-slate-100 bg-slate-50/80 px-4 py-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <label className={`${field} sm:col-span-2 xl:col-span-1`}>
+                Search
+                <div className="relative">
+                  <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    className="input w-full !pl-9"
+                    placeholder="Name, phone, email…"
+                    value={qDraft}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setQDraft(v);
+                      debounceScalar('q', v.trim(), qTimer);
+                    }}
+                    aria-label="Search pipeline"
+                  />
+                </div>
+              </label>
+              <SourceMultiSelect
+                selected={sources}
+                onToggle={toggleSource}
+                onClearOne={(value) => setSources(sources.filter((s) => s !== value))}
+                onClearAll={() => setSources([])}
+              />
+              <label className={field}>
+                Owner
+                <SelectMenu
+                  className="w-full"
+                  label="Filter by owner"
+                  value={ownerId}
+                  onChange={(next) => setScalar('owner_id', next)}
+                  options={[
+                    { value: '', label: 'All owners' },
+                    { value: 'unassigned', label: 'Unassigned' },
+                    ...(owners || []).map((o) => ({ value: String(o.id), label: o.name })),
+                  ]}
+                />
+              </label>
+              <label className={field}>
+                Customer
+                <SelectMenu
+                  className="w-full"
+                  label="Filter by customer"
+                  value={customerId}
+                  onChange={(next) => setScalar('customer_id', next)}
+                  options={[
+                    { value: '', label: 'All customers' },
+                    ...(customers || []).map((c) => ({
+                      value: String(c.id),
+                      label: c.company_name ? `${c.name} · ${c.company_name}` : c.name,
+                    })),
+                  ]}
+                />
+              </label>
+              <label className={field}>
+                Created from
+                <DatePicker
+                  className="w-full"
+                  label="Created from"
+                  value={createdFrom}
+                  onChange={(next) => setScalar('created_from', next)}
+                  placeholder="Any date"
+                />
+              </label>
+              <label className={field}>
+                Created to
+                <DatePicker
+                  className="w-full"
+                  label="Created to"
+                  value={createdTo}
+                  onChange={(next) => setScalar('created_to', next)}
+                  placeholder="Any date"
+                />
+              </label>
+              <label className={field}>
+                Quote min £
                 <input
-                  className="input !pl-9 w-full"
-                  placeholder="Name, phone, email…"
-                  value={qDraft}
+                  className="input w-full"
+                  type="number"
+                  min="0"
+                  step="1"
+                  inputMode="decimal"
+                  placeholder="Any"
+                  value={minDraft}
                   onChange={(e) => {
                     const v = e.target.value;
-                    setQDraft(v);
-                    debounceScalar('q', v.trim(), qTimer);
+                    setMinDraft(v);
+                    debounceScalar('value_min', v, minTimer);
                   }}
-                  aria-label="Search pipeline"
+                  aria-label="Minimum quote value"
                 />
-              </div>
-            </label>
-            <SourceMultiSelect
-              selected={sources}
-              onToggle={toggleSource}
-              onClearOne={(value) => setSources(sources.filter((s) => s !== value))}
-              onClearAll={() => setSources([])}
-            />
-            <label className="text-xs text-slate-500 flex flex-col gap-1">
-              Owner
-              <SelectMenu
-                className="w-44"
-                label="Filter by owner"
-                value={ownerId}
-                onChange={(next) => setScalar('owner_id', next)}
-                options={[
-                  { value: '', label: 'All owners' },
-                  { value: 'unassigned', label: 'Unassigned' },
-                  ...(owners || []).map((o) => ({ value: String(o.id), label: o.name })),
-                ]}
-              />
-            </label>
-            <label className="text-xs text-slate-500 flex flex-col gap-1">
-              Customer
-              <SelectMenu
-                className="w-56"
-                label="Filter by customer"
-                value={customerId}
-                onChange={(next) => setScalar('customer_id', next)}
-                options={[
-                  { value: '', label: 'All customers' },
-                  ...(customers || []).map((c) => ({
-                    value: String(c.id),
-                    label: c.company_name ? `${c.name} · ${c.company_name}` : c.name,
-                  })),
-                ]}
-              />
-            </label>
-            <label className="text-xs text-slate-500 flex flex-col gap-1">
-              Created from
-              <DatePicker
-                className="w-40"
-                label="Created from"
-                value={createdFrom}
-                onChange={(next) => setScalar('created_from', next)}
-                placeholder="Any date"
-              />
-            </label>
-            <label className="text-xs text-slate-500 flex flex-col gap-1">
-              Created to
-              <DatePicker
-                className="w-40"
-                label="Created to"
-                value={createdTo}
-                onChange={(next) => setScalar('created_to', next)}
-                placeholder="Any date"
-              />
-            </label>
-            <label className="text-xs text-slate-500 flex flex-col gap-1">
-              Quote min £
-              <input
-                className="input w-28"
-                type="number"
-                min="0"
-                step="1"
-                inputMode="decimal"
-                placeholder="Any"
-                value={minDraft}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setMinDraft(v);
-                  debounceScalar('value_min', v, minTimer);
-                }}
-                aria-label="Minimum quote value"
-              />
-            </label>
-            <label className="text-xs text-slate-500 flex flex-col gap-1">
-              Quote max £
-              <input
-                className="input w-28"
-                type="number"
-                min="0"
-                step="1"
-                inputMode="decimal"
-                placeholder="Any"
-                value={maxDraft}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setMaxDraft(v);
-                  debounceScalar('value_max', v, maxTimer);
-                }}
-                aria-label="Maximum quote value"
-              />
-            </label>
+              </label>
+              <label className={field}>
+                Quote max £
+                <input
+                  className="input w-full"
+                  type="number"
+                  min="0"
+                  step="1"
+                  inputMode="decimal"
+                  placeholder="Any"
+                  value={maxDraft}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setMaxDraft(v);
+                    debounceScalar('value_max', v, maxTimer);
+                  }}
+                  aria-label="Maximum quote value"
+                />
+              </label>
+            </div>
+            <p className="text-[11px] leading-relaxed text-slate-400">Quote range uses the latest quote on each card. Cards with no quote drop out when a minimum is set.</p>
           </div>
-          <p className="text-[11px] text-slate-400">Quote range uses the latest quote on each card. Cards with no quote drop out when a minimum is set.</p>
         </div>
-      ) : null}
+      </div>
     </div>
   );
-}
-
-const SOURCE_BADGE = {
-  whatsapp: 'bg-green-50 text-green-700',
-  facebook: 'bg-blue-50 text-blue-700',
-  facebook_lead: 'bg-blue-50 text-blue-700',
-  email: 'bg-purple-50 text-purple-700',
-  phone: 'bg-amber-50 text-amber-700',
-  sms: 'bg-pink-50 text-pink-700',
-  website: 'bg-sky-50 text-sky-700',
-  referral: 'bg-teal-50 text-teal-700',
-  manual: 'bg-slate-100 text-slate-600',
-};
-
-function sourceLabel(source) {
-  return String(source || '').replace(/_/g, ' ');
 }
 
 function cardPlace(customer) {
@@ -447,7 +452,9 @@ function cardPlace(customer) {
 function PipelineCard({ customer, accent, onDragStart, onDragOverCard, onDropOnCard }) {
   const ago = fmtTimeAgo(customer.updated_at);
   const place = cardPlace(customer);
-  const source = sourceLabel(customer.source);
+  const source = customer.source ? leadSourceLabel(customer.source) : '';
+  const person = String(customer.customer_name || customer.name || '').trim() || 'Unknown';
+  const value = Number(customer.pipeline_value || 0);
   const stall = stallLevel(customer.updated_at, customer.stage);
   const stallClass = stall === 'red' ? 'text-rose-600' : stall === 'amber' ? 'text-amber-700' : 'text-slate-400';
   const href = leadPath(customer.customer_id || customer.id, 'pipeline', customer.lead_id || customer.id);
@@ -475,21 +482,22 @@ function PipelineCard({ customer, accent, onDragStart, onDragOverCard, onDropOnC
         <div className="h-1" style={{ background: accent }} />
         <div className="p-3 pb-2">
           <div className="flex items-start justify-between gap-2">
-            <div className="font-semibold text-sm text-slate-900 leading-snug group-hover:text-brand-600 line-clamp-2">{leadDisplayName(customer)}</div>
-            <div className="text-sm font-bold tabular-nums text-slate-900 flex-shrink-0">{money(customer.pipeline_value || 0)}</div>
+            <div className="min-w-0">
+              <div className="font-semibold text-sm text-slate-900 leading-snug group-hover:text-brand-600 line-clamp-2">{person}</div>
+              {customer.ref ? <div className="mt-0.5 text-[11px] text-slate-400">{customer.ref}</div> : null}
+            </div>
+            {value > 0 ? (
+              <div className="text-sm font-semibold tabular-nums text-slate-900 flex-shrink-0">{money(value)}</div>
+            ) : null}
           </div>
           {place ? (
-            <div className="flex items-start gap-1 text-xs text-slate-500 mt-1">
+            <div className="flex items-start gap-1 text-xs text-slate-500 mt-1.5">
               <MapPin size={12} className="mt-0.5 flex-shrink-0 text-slate-400" />
               <span className="line-clamp-2">{place}</span>
             </div>
           ) : null}
           <div className="flex items-center gap-1.5 mt-2.5 flex-wrap">
-            {source ? (
-              <span className={`badge !text-[10px] !px-1.5 capitalize ${SOURCE_BADGE[customer.source] || 'bg-slate-100 text-slate-600'}`}>
-                {source}
-              </span>
-            ) : null}
+            {source ? <span className="text-[11px] text-slate-400">{source}</span> : null}
             {customer.open_tasks > 0 && (
               <span className="badge bg-amber-100 text-amber-700 !text-[10px] !px-1.5">
                 {customer.open_tasks} task{customer.open_tasks > 1 ? 's' : ''}
@@ -673,15 +681,12 @@ export default function Pipeline() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold text-slate-900">Pipeline</h1>
-          <p className="text-slate-500 text-sm mt-0.5">Drag a card to any stage, or drop it on another card to reorder. Open a card for full detail.</p>
-          <p className="text-sm font-semibold tabular-nums text-slate-800 mt-1.5" data-testid="pipeline-value">
-            Pipeline value {money(data.totals?.board || 0)}
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Pipeline"
+        detail="Drag a card to any stage, or drop it on another card to reorder. Open a card for full detail."
+      >
+        <PageFigure label="Pipeline value" value={money(data.totals?.board || 0)} testId="pipeline-value" />
+      </PageHeader>
       <PipelineFilters params={params} setParams={setParams} owners={data.owners} customers={data.customers} />
       {data.stages.length === 0 ? (
         <EmptyState title="Pipeline could not be loaded" detail="Try refreshing. If this keeps happening, check you are signed in as office." />

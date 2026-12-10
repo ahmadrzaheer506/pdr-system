@@ -12,6 +12,7 @@ import ReportRangeControls from '../components/ReportRangeControls.jsx';
 import { useAuth } from '../lib/auth.jsx';
 import { ROLES } from '../lib/roles';
 import { leadPath } from '../lib/customerRoutes.js';
+import PageHeader from '../components/PageHeader.jsx';
 
 const SOURCE_COLORS = {
   whatsapp: '#22c55e', facebook: '#3b82f6', email: '#a855f7', phone: '#f59e0b',
@@ -131,7 +132,9 @@ export default function ReportDetail() {
       <div className="flex min-w-0 flex-col gap-3">
         <div>
           <BackLink />
-          <h1 className="text-2xl font-bold text-slate-900 mt-2">{TITLES[type]}</h1>
+          <div className="mt-2">
+            <PageHeader title={TITLES[type]} />
+          </div>
         </div>
         {pipeline ? (
           <button

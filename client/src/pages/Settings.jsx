@@ -17,6 +17,7 @@ import SelectMenu from '../components/SelectMenu.jsx';
 import DatePicker from '../components/DatePicker.jsx';
 import ScrollTabBar from '../components/ScrollTabBar.jsx';
 import PhotoUploadButton from '../components/PhotoUploadButton.jsx';
+import PageHeader from '../components/PageHeader.jsx';
 
 const TABS = [
   { id: 'company', label: 'Company', icon: Building2 },
@@ -158,10 +159,7 @@ export default function Settings() {
   const visibleTabs = TABS.filter((t) => !t.adminOnly || user.role === ROLES.ADMIN);
   return (
     <div className="min-w-0 space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Settings</h1>
-        <p className="text-slate-500 text-sm mt-0.5">Connections, company details, and staff accounts.</p>
-      </div>
+      <PageHeader title="Settings" detail="Connections, company details, and staff accounts." />
       <nav className="rounded-xl border border-slate-200 bg-white p-1" aria-label="Settings sections">
         <ScrollTabBar value={tab} fadeFrom="from-white" trackClassName="gap-1">
           {visibleTabs.map((t) => (
@@ -171,7 +169,7 @@ export default function Settings() {
               data-tab={t.id}
               onClick={() => selectTab(t.id)}
               className={`flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 text-sm font-medium ${
-                tab === t.id ? 'bg-navy-900 text-white shadow-sm' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'
+                tab === t.id ? 'seg-on' : 'seg-off'
               }`}
             >
               <t.icon size={14} className="shrink-0" /> <span>{t.label}</span>

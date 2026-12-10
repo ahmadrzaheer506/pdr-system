@@ -11,6 +11,8 @@ import { invoiceSentMessage, isLiveQboId } from '../lib/quickbooks';
 import { canRecordPayment } from '../lib/invoicePayments';
 import { leadPath } from '../lib/customerRoutes.js';
 import ListFilterBar from '../components/ListFilterBar.jsx';
+import PageHeader from '../components/PageHeader.jsx';
+import useWideList from '../lib/useWideList.js';
 
 const FILTERS = [
   { value: 'ALL', label: 'All' },
@@ -34,6 +36,7 @@ export default function Invoices() {
   const [openInvoice, setOpenInvoice] = useState(null);
   const [summary, setSummary] = useState(null);
   const { toast, show } = useToast();
+  const wideList = useWideList();
 
   const load = () => {
     const params = new URLSearchParams();
@@ -84,10 +87,7 @@ export default function Invoices() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Invoices</h1>
-        <p className="text-slate-500 text-sm mt-0.5">Raised from completed jobs, synced with QuickBooks.</p>
-      </div>
+      <PageHeader title="Invoices" detail="Raised from completed jobs, synced with QuickBooks." />
 
       {summary && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -124,7 +124,12 @@ export default function Invoices() {
           <p className="text-xs text-slate-500 mt-0.5">Jobs marked completed that do not yet have an invoice.</p>
         </div>
         {ready.length === 0 ? (
-          <p className="px-4 py-3 text-sm text-slate-500">None waiting.</p>
+          <EmptyState
+            className="!min-h-0 rounded-none py-8 shadow-none ring-0"
+            icon={Receipt}
+            title="None waiting"
+            detail="Completed jobs without an invoice show up here."
+          />
         ) : (
           <div className="overflow-x-auto">
           <table className="w-full min-w-[32rem] text-sm">
@@ -178,6 +183,29 @@ export default function Invoices() {
 
       {!data ? <PageLoading /> : data.length === 0 ? (
         <EmptyState icon={Receipt} title="No invoices found" detail="Invoices are created from completed jobs, or from the invoicing prompt in Tasks." />
+      ) : !wideList ? (
+        <div className="space-y-2">
+          {data.map((inv) => (
+            <article key={inv.id} className="card p-3.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <Link to={leadPath(inv.customer_id, 'invoices', inv.lead_id)} className="font-semibold text-slate-900 hover:text-brand-600">
+                    {inv.customer_name}
+                  </Link>
+                  <button type="button" className="mt-0.5 block text-left text-sm text-slate-500 hover:text-brand-600" onClick={() => setOpenInvoice(inv)}>
+                    {inv.ref}
+                  </button>
+                </div>
+                <div className="shrink-0 text-right">
+                  <p className="text-sm font-semibold tabular-nums text-slate-900">{money(inv.total)}</p>
+                  <p className="mt-0.5 text-xs text-slate-400">Due {money(inv.due_now)}</p>
+                  <div className="mt-1"><StatusBadge status={inv.status} /></div>
+                </div>
+              </div>
+              <p className="mt-2 text-sm text-slate-400">Due {fmtDate(inv.due_date)} · Paid {money(inv.amount_paid)}</p>
+            </article>
+          ))}
+        </div>
       ) : (
         <div className="card overflow-hidden">
           <div className="overflow-x-auto">

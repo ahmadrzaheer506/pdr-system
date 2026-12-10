@@ -95,7 +95,7 @@ describe('Office Holidays tabs and status chips', () => {
     const user = userEvent.setup();
     render(<Holidays />);
     expect(await screen.findByRole('button', { name: /^calendar$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^calendar$/i }).className).toMatch(/bg-navy-900/);
+    expect(screen.getByRole('button', { name: /^calendar$/i }).className).toMatch(/seg-on/);
     expect(screen.getByRole('heading', { name: /approved off/i })).toBeInTheDocument();
     await openRequests(user);
     expect(await screen.findByText('Connor Blake')).toBeInTheDocument();
@@ -105,7 +105,7 @@ describe('Office Holidays tabs and status chips', () => {
     });
     const tabs = screen.getAllByRole('button').filter((btn) => /^(all|pending|approved|declined)$/i.test(btn.textContent || ''));
     expect(tabs.map((btn) => btn.textContent)).toEqual(['All', 'Pending', 'Approved', 'Declined']);
-    expect(screen.getByRole('button', { name: /^pending$/i }).className).toMatch(/bg-navy-900/);
+    expect(screen.getByRole('button', { name: /^pending$/i }).className).toMatch(/seg-on/);
     expect(document.querySelector('.badge')?.textContent).toBe('Pending');
     await user.click(screen.getByRole('button', { name: /^all$/i }));
     await waitFor(() => {

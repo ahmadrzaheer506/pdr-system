@@ -4,6 +4,7 @@ import { Users, Trophy, Contact, Briefcase, Receipt, PoundSterling } from 'lucid
 import { useAuth } from '../lib/auth.jsx';
 import { ROLES } from '../lib/roles';
 import { visibleReportCards } from '../lib/reports.js';
+import PageHeader from '../components/PageHeader.jsx';
 
 const ICONS = {
   'lead-volume': Users,
@@ -22,12 +23,10 @@ export default function Reports() {
   const cards = visibleReportCards(user?.role === ROLES.ADMIN);
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Reports</h1>
-        <p className="text-slate-500 text-sm mt-0.5">
-          Lead volume, win/loss, and from/to lists of customers, jobs, and invoices. Download CSV from each report.
-        </p>
-      </div>
+      <PageHeader
+        title="Reports"
+        detail="Lead volume, win and loss, and from/to lists of customers, jobs, and invoices. Download CSV from each report."
+      />
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {cards.map((card) => {
           const Icon = ICONS[card.id];

@@ -607,7 +607,7 @@ function Composer({ customerId, leadId, onSent, onError }) {
     <div className="mt-4 pt-3 border-t border-slate-100">
       <div className="flex gap-1 mb-2">
         {['whatsapp', 'email'].map((c) => (
-          <button key={c} onClick={() => setChannel(c)} className={`px-2.5 py-1 rounded-md text-xs font-medium capitalize ${channel === c ? 'bg-navy-900 text-white' : 'bg-slate-100 text-slate-500'}`}>{c}</button>
+          <button key={c} onClick={() => setChannel(c)} className={`px-2.5 py-1 rounded-md text-xs font-medium capitalize ${channel === c ? 'seg-on' : 'seg-off'}`}>{c}</button>
         ))}
       </div>
       {named.length > 0 && (

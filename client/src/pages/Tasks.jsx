@@ -8,6 +8,7 @@ import DatePicker from '../components/DatePicker.jsx';
 import TaskCard from '../components/TaskCard.jsx';
 import TaskFormModal from '../components/TaskFormModal.jsx';
 import TaskDoneModal from '../components/TaskDoneModal.jsx';
+import PageHeader from '../components/PageHeader.jsx';
 
 const TASK_TAB_STYLE = {
   ALL: {
@@ -145,13 +146,11 @@ export default function Tasks() {
   return (
     <div className="space-y-5">
       <div>
-        <div className="flex items-center justify-between gap-3">
-          <h1 className="min-w-0 text-[1.7rem] font-semibold tracking-tight text-slate-900">Tasks & Reminders</h1>
+        <PageHeader title="Tasks & Reminders" detail="Generated automatically by the system, plus anything you add manually.">
           <button type="button" className="btn-primary shrink-0" onClick={() => setTaskForm('new')}>
             <Plus size={16} /> Add task
           </button>
-        </div>
-        <p className="mt-1 text-sm text-slate-500">Generated automatically by the system, plus anything you add manually.</p>
+        </PageHeader>
       </div>
 
       <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3">

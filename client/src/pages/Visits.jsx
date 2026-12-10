@@ -4,6 +4,7 @@ import { CalendarDays } from 'lucide-react';
 import { api, fmtDateTime } from '../lib/api';
 import { PageLoading, StatusBadge, EmptyState, useToast, Toast } from '../components/ui.jsx';
 import ListFilterBar from '../components/ListFilterBar.jsx';
+import PageHeader from '../components/PageHeader.jsx';
 import { leadPath } from '../lib/customerRoutes.js';
 import { leadDisplayName } from '../lib/leads.js';
 import { VISIT_TYPES, visitTypeLabel } from '../lib/visitTypes';
@@ -98,10 +99,7 @@ export default function Visits() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Site visits</h1>
-        <p className="text-slate-500 text-sm mt-0.5">Every booked, completed and cancelled visit - filter by type, date or lead.</p>
-      </div>
+      <PageHeader title="Site visits" detail="Every booked, completed and cancelled visit. Filter by type, date or lead." />
 
       <ListFilterBar
         tabs={STATUS_FILTERS}

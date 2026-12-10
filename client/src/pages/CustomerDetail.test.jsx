@@ -153,7 +153,7 @@ describe('CustomerDetail type (requirement 2.1)', () => {
     expect(await screen.findByText('Domestic')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^edit$/i })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /customer record/i })).toHaveAttribute('href', '/customers/9');
-    expect(screen.getByRole('button', { name: /new quote/i }).parentElement).toHaveClass('ml-auto', 'justify-end', 'shrink-0');
+    expect(screen.getByRole('button', { name: /new quote/i }).parentElement).toHaveClass('sm:ml-auto', 'sm:justify-end');
   });
 
   it('shows company name and VAT on a commercial record', async () => {

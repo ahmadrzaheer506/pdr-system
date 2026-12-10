@@ -75,7 +75,7 @@ export default function Layout({ children }) {
                     end={end}
                     onClick={() => setOpen(false)}
                     className={({ isActive }) =>
-                      `group flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-all ${
+                      `group flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 ${
                         isActive
                           ? 'bg-brand-500 text-white shadow-sm shadow-brand-500/20'
                           : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
