@@ -418,6 +418,11 @@ describe('user skills, driver, and pay rates (requirement 1.8)', () => {
     expect(User.create).toHaveBeenCalledWith(expect.objectContaining({
       role: 'STAFF', skills: [{ skill_id: 1, level: 'competent' }], is_driver: true, hourly_cost: 24.5, cis_status: 'net20',
     }));
+    User.create.mockClear();
+    await request(app).post('/api/settings/users').send({
+      ...validUser, role: 'STAFF', hourly_cost: 15, cis_status: 'paye',
+    });
+    expect(User.create).toHaveBeenCalledWith(expect.objectContaining({ cis_status: 'paye' }));
   });
 
   test('rejects a negative hourly_cost and an unknown CIS status', async () => {

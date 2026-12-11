@@ -42,6 +42,12 @@ router.post('/threads/:id/convert', asyncHandler(async (req, res) => {
   }
 }));
 
+router.post('/threads/purge-not-leads', asyncHandler(async (req, res) => {
+  const channel = String((req.body && req.body.channel) || req.query.channel || 'whatsapp').trim().toLowerCase();
+  const result = await inbox.deleteNotLeadThreads(channel);
+  res.json({ ok: true, ...result });
+}));
+
 router.post('/threads/:id/ignore', asyncHandler(async (req, res) => {
   const result = await inbox.setThreadStatus(Number(req.params.id), 'ignored');
   if (result.error) return res.status(result.status || 400).json({ error: result.error });

@@ -30,7 +30,8 @@ import { attachmentSource } from '../lib/noteSources.js';
 import { ROLES } from '../lib/roles';
 import { canChangeVisit, canCompleteVisit, visitTypeLabel } from '../lib/visitTypes';
 import VisitCompleteTick, { VisitCompleteRemarks } from '../components/VisitCompleteTick.jsx';
-import { canEmailInvoice, downloadInvoicePdf } from '../lib/invoicePdf';
+import { downloadInvoicePdf } from '../lib/invoicePdf';
+import InvoiceSendButtons from '../components/InvoiceSendButtons.jsx';
 import { invoiceSentMessage } from '../lib/quickbooks';
 import { canRecordPayment, invoiceOutstanding } from '../lib/invoicePayments';
 import { InvoicePaymentModal } from '../components/InvoicePaymentForm.jsx';
@@ -336,7 +337,19 @@ export default function CustomerDetail() {
             show={show}
           />
           <JobsCard jobs={jobs} onOpen={setOpenJob} />
-          <InvoicesCard invoices={invoices} onOpen={setOpenInvoice} onPay={setPayInvoice} onChanged={load} show={show} />
+          <InvoicesCard
+            invoices={invoices}
+            customer={customer}
+            lead={activeLead}
+            onOpen={(inv) => setOpenInvoice({
+              ...inv,
+              can_whatsapp: invoiceCanSendWhatsApp(customer, activeLead),
+              can_email: invoiceCanSendEmail(customer, activeLead),
+            })}
+            onPay={setPayInvoice}
+            onChanged={load}
+            show={show}
+          />
           {followups.length > 0 && (
             <FollowupsCard followups={followups} onChanged={load} show={show} />
           )}
@@ -763,6 +776,14 @@ function quoteCanSendWhatsApp(quote, customer, lead) {
 
 function quoteCanSendEmail(quote, customer, lead) {
   return contactHasValue(customer?.emails, quote?.email_id || lead?.email_id);
+}
+
+function invoiceCanSendWhatsApp(customer, lead) {
+  return contactHasValue(customer?.phones, lead?.phone_id);
+}
+
+function invoiceCanSendEmail(customer, lead) {
+  return contactHasValue(customer?.emails, lead?.email_id);
 }
 
 function QuotesCard({ quotes, customer, lead, onEdit, onChanged, show }) {
@@ -1308,17 +1329,18 @@ function JobsCard({ jobs, onOpen }) {
   );
 }
 
-function InvoicesCard({ invoices, onOpen, onPay, onChanged, show }) {
-  const [sendingId, setSendingId] = useState(null);
+function InvoicesCard({ invoices, customer, lead, onOpen, onPay, onChanged, show }) {
+  const [sending, setSending] = useState(null);
 
-  const send = async (inv) => {
-    setSendingId(inv.id);
+  const send = async (inv, channels) => {
+    const action = channels[0] === 'whatsapp' ? 'whatsapp' : 'email';
+    setSending({ id: inv.id, action });
     try {
-      const result = await api.post(`/invoices/${inv.id}/send`);
+      const result = await api.post(`/invoices/${inv.id}/send`, { channels });
       show(invoiceSentMessage(result));
       onChanged();
     } catch (err) { show(err.message, 'error'); }
-    finally { setSendingId(null); }
+    finally { setSending(null); }
   };
   const downloadPdf = async (inv) => {
     try { await downloadInvoicePdf(inv); }
@@ -1347,18 +1369,13 @@ function InvoicesCard({ invoices, onOpen, onPay, onChanged, show }) {
             )}
             {i.status !== 'paid' && i.due_date && <div className="text-xs text-slate-500 mt-0.5">Due {fmtDate(i.due_date)}</div>}
             <div className="flex flex-wrap gap-1.5 mt-2">
-              {canEmailInvoice(i.status) && (
-                <button
-                  type="button"
-                  aria-label="Send email"
-                  aria-busy={sendingId === i.id || undefined}
-                  disabled={sendingId === i.id}
-                  onClick={() => send(i)}
-                  className="btn-secondary !py-1 !px-2 text-xs inline-flex items-center justify-center gap-1"
-                >
-                  {sendingId === i.id ? <><Loader2 size={12} className="animate-spin" /> Sending…</> : 'Send email'}
-                </button>
-              )}
+              <InvoiceSendButtons
+                status={i.status}
+                canWhatsApp={invoiceCanSendWhatsApp(customer, lead)}
+                canEmail={invoiceCanSendEmail(customer, lead)}
+                sending={sending?.id === i.id ? sending.action : null}
+                onSend={(channels) => send(i, channels)}
+              />
               {canRecordPayment(i.status) && (
                 <button type="button" onClick={() => onPay(i)} className="btn-secondary !py-1 !px-2 text-xs">Record payment</button>
               )}

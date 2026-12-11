@@ -304,14 +304,24 @@ function calculate(items = [], opts = {}) {
   const dueNow = p(grandTotal - cisDeduction - retentionAmount);
 
   // ---- Staged payments, computed off the gross total ----
+  // Percent is the source of truth when set (including 0%). A stored
+  // amount of 0 from an earlier calc must not hide a later percent edit.
+  // Fixed-amount stages omit percent (or leave it blank).
   const schedule = [];
   let scheduled = 0;
   (payment_schedule || []).forEach((stage, idx) => {
+    const pctRaw = stage && stage.percent;
+    const hasPercent = pctRaw !== undefined && pctRaw !== null && pctRaw !== '';
+    const pct = hasPercent ? Number(pctRaw) : NaN;
+    const amtRaw = stage && stage.amount;
+    const hasAmount = amtRaw !== undefined && amtRaw !== null && amtRaw !== '';
     let amount;
-    if (stage.amount !== undefined && stage.amount !== null && stage.amount !== '') {
-      amount = p(stage.amount);
+    if (hasPercent && Number.isFinite(pct)) {
+      amount = p(grossTotal * (pct / 100));
+    } else if (hasAmount) {
+      amount = p(amtRaw);
     } else {
-      amount = p(grossTotal * ((Number(stage.percent) || 0) / 100));
+      amount = 0;
     }
     scheduled = p(scheduled + amount);
     schedule.push({ ...stage, amount, order: idx + 1 });

@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@react-google-maps/api": "^2.20.8",
     "date-fns": "^4.1.0",
     "lucide-react": "^0.469.0",
     "pdr-system": "file:..",

@@ -39,7 +39,7 @@ const SETTINGS_WRITE_KEYS = new Set([
 ]);
 
 /** CIS verification status on a user (requirement 1.8). Aligns with ukTax CIS_RATES plus `none`. */
-const CIS_STATUS_VALUES = Object.freeze(['none', 'gross', 'net20', 'higher30']);
+const CIS_STATUS_VALUES = Object.freeze(['paye', 'none', 'gross', 'net20', 'higher30']);
 
 /**
  * Parse hourly_cost: non-negative number (requirement 1.8).
@@ -113,6 +113,7 @@ router.get('/', requireOffice, asyncHandler(async (req, res) => {
       ...settings,
       branding: { ...(settings.branding || {}), uploaded: branding.hasUploadedLogo() },
     },
+    google_maps_api_key: String(process.env.GOOGLE_MAPS_API_KEY || '').trim(),
   });
 }));
 

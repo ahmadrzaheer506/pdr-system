@@ -7,6 +7,7 @@ import {
   crewHasDriver,
   staffCoversRequirement,
   toggleStaffSkill,
+  mergeStaffSkills,
   setStaffSkillLevel,
   sortStaffForJob,
 } from './skills';
@@ -82,6 +83,16 @@ describe('staff skill matching (requirement 7.2 / 8.3)', () => {
     expect(once).toEqual([{ skill_id: roofing, level: 'competent' }]);
     expect(setStaffSkillLevel(once, roofing, 'advanced')).toEqual([{ skill_id: roofing, level: 'advanced' }]);
     expect(toggleStaffSkill(once, roofing)).toEqual([]);
+  });
+
+  it('selects every given skill without wiping levels already set', () => {
+    const once = [{ skill_id: roofing, level: 'advanced' }];
+    expect(mergeStaffSkills(once, [roofing, lead], true)).toEqual([
+      { skill_id: roofing, level: 'advanced' },
+      { skill_id: lead, level: 'competent' },
+    ]);
+    expect(mergeStaffSkills([{ skill_id: roofing, level: 'advanced' }, { skill_id: lead, level: 'trainee' }], [lead], false))
+      .toEqual([{ skill_id: roofing, level: 'advanced' }]);
   });
 
   it('sorts recommended crew by how many required skills they cover', () => {

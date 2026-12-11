@@ -158,8 +158,19 @@ describe('Invoices PDF and email (requirement 11.3)', () => {
         <Invoices />
       </MemoryRouter>,
     );
-    await user.click(await screen.findByRole('button', { name: /^send$/i }));
-    expect(api.post).toHaveBeenCalledWith('/invoices/12/send');
+    await user.click(await screen.findByRole('button', { name: /send email/i }));
+    expect(api.post).toHaveBeenCalledWith('/invoices/12/send', { channels: ['email'] });
+  });
+
+  it('sends WhatsApp from the list', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <Invoices />
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByRole('button', { name: /send whatsapp/i }));
+    expect(api.post).toHaveBeenCalledWith('/invoices/12/send', { channels: ['whatsapp'] });
   });
 
   it('hides Send on paid invoices but still offers PDF', async () => {
@@ -177,7 +188,8 @@ describe('Invoices PDF and email (requirement 11.3)', () => {
       </MemoryRouter>,
     );
     expect(await screen.findByRole('button', { name: /download pdf for inv-2026-0010/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^send$/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /send email/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /send whatsapp/i })).toBeNull();
   });
 });
 

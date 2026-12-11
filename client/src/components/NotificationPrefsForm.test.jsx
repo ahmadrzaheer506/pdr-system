@@ -86,6 +86,17 @@ describe('NotificationPrefsForm (requirement 13.2)', () => {
     expect(screen.getByText(/when a site visit is booked, or when you are assigned to one/i)).toBeInTheDocument();
   });
 
+  it('explains the WhatsApp account warning and shows it switched on for office', async () => {
+    api.get.mockResolvedValue({
+      kinds: [{ id: 'whatsapp_alert', title: 'WhatsApp account warning', in_app: true, email: false }],
+      preferences: { in_app: { whatsapp_alert: true }, email: {} },
+    });
+    render(<NotificationPrefsForm />);
+    const alert = await screen.findByRole('checkbox', { name: /whatsapp account warning in-app/i });
+    expect(alert).toBeChecked();
+    expect(screen.getByText(/when meta warns about the whatsapp account/i)).toBeInTheDocument();
+  });
+
   it('shows Team Chat in-app on by default for staff', async () => {
     api.get.mockResolvedValue(STAFF_PAYLOAD);
     render(<NotificationPrefsForm />);

@@ -7,6 +7,7 @@ import { api } from '../lib/api';
 import { localIsoDate } from '../lib/schedule';
 import { pickDate } from '../test/datePicker';
 import { resetSkillCatalogueCache } from '../lib/useSkillCatalogue';
+import { JOB_CHAT_REFRESH_EVENT } from '../lib/jobChatLive.js';
 
 vi.mock('../lib/api', () => ({
   api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), del: vi.fn(), upload: vi.fn() },
@@ -63,6 +64,9 @@ describe('JobModal (requirement 7.2)', () => {
       }
       if (String(path).startsWith('/jobs/availability')) {
         return { holidays: [], bookings: [] };
+      }
+      if (String(path).endsWith('/messages')) {
+        return { messages: [] };
       }
       return { job: { ...JOB, material_lines: [], checklist_items: [], files: [], notes: '', variations: [] }, messages: [] };
     });
@@ -602,5 +606,40 @@ describe('JobModal (requirement 7.2)', () => {
     expect(await screen.findByRole('button', { name: /crew for 2026-10-08/i })).toHaveClass('bg-navy-900');
     expect(screen.getByRole('button', { name: /crew for 2026-10-06/i })).not.toHaveClass('bg-navy-900');
     expect(screen.getByRole('button', { name: /crew for 2026-10-07/i })).not.toHaveClass('bg-navy-900');
+  });
+
+  it('shows a new Job Chat message without closing the job card', async () => {
+    const user = userEvent.setup();
+    api.get.mockImplementation(async (path) => {
+      if (path === '/skills') return { skills: CATALOGUE };
+      if (path === '/job-types') return { job_types: JOB_TYPES };
+      if (path === '/jobs/checklist-templates') {
+        return { templates: [{ id: 'generic', label: 'Generic', items: ['PPE on'] }] };
+      }
+      if (String(path).startsWith('/jobs/availability')) {
+        return { holidays: [], bookings: [] };
+      }
+      if (path === '/jobs/8/messages') {
+        return {
+          messages: [
+            { id: 11, user_name: 'Paul Douglas', body: 'Starting the front' },
+            { id: 12, user_name: 'Jamie Fisher', body: 'On site now' },
+          ],
+        };
+      }
+      return {
+        job: { ...JOB, material_lines: [], checklist_items: [], files: [], notes: '', variations: [] },
+        messages: [{ id: 11, user_name: 'Paul Douglas', body: 'Starting the front' }],
+      };
+    });
+    renderJob(<JobModal jobId={8} onClose={() => {}} onChanged={() => {}} staff={STAFF} />);
+    expect(await screen.findByText(/Starting the front/)).toBeInTheDocument();
+    const chatBox = screen.getByPlaceholderText('Message the crew…');
+    await user.type(chatBox, 'draft');
+    window.dispatchEvent(new CustomEvent(JOB_CHAT_REFRESH_EVENT, { detail: { jobIds: [8] } }));
+    expect(await screen.findByText('On site now')).toBeInTheDocument();
+    expect(screen.getByText(/Starting the front/)).toBeInTheDocument();
+    expect(chatBox).toHaveValue('draft');
+    expect(screen.getByText('Porch roof rebuild')).toBeInTheDocument();
   });
 });

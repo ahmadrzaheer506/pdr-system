@@ -11,6 +11,7 @@ jest.mock('../models', () => ({
     findAll: jest.fn(),
     count: jest.fn(),
     update: jest.fn(),
+    destroy: jest.fn(),
     findOne: jest.fn(),
     bulkCreate: jest.fn(),
   },
@@ -33,6 +34,7 @@ describe('GET/PUT /api/notifications (requirement 13.1)', () => {
     jest.clearAllMocks();
     Notification.count.mockResolvedValue(1);
     Notification.update.mockResolvedValue([1]);
+    Notification.destroy.mockResolvedValue(3);
   });
 
   test('lists the signed-in user\'s rows and unread count', async () => {
@@ -76,6 +78,12 @@ describe('GET/PUT /api/notifications (requirement 13.1)', () => {
       { read_at: expect.any(Date) },
       { where: { user_id: 4, read_at: null } },
     );
+  });
+
+  test('clears only the signed-in user\'s notifications', async () => {
+    const res = await request(app).delete('/api/notifications/clear');
+    expect(res.status).toBe(200);
+    expect(Notification.destroy).toHaveBeenCalledWith({ where: { user_id: 4 } });
   });
 
   test('does not mark another user\'s row', async () => {

@@ -28,6 +28,16 @@ const customerFiles = require('../customerFiles');
 const { DATA_DIR, plain } = require('../db');
 const { normalisePhone } = require('../phone');
 const { safeNotify, notifyOffice } = require('../notifications');
+const whatsappConsent = require('./whatsappConsent');
+const {
+  isEditPlaceholder,
+  isReactionPlaceholder,
+  isPlaceholderEditBody,
+  isPlaceholderReactionBody,
+  foldWhatsAppEditPlaceholders,
+  mergeMessageReactions,
+  displayWhatsAppBody,
+} = require('../whatsappInbound');
 
 const STORE_MIME = Object.freeze({
   'image/jpeg': 'jpg',
@@ -111,7 +121,9 @@ function serializeThread(row, extras = {}) {
     customer_id: o.customer_id || null,
     lead_id: o.lead_id || null,
     last_message_at: o.last_message_at,
-    last_preview: o.last_preview,
+    last_preview: (isPlaceholderEditBody(o.last_preview) || isPlaceholderReactionBody(o.last_preview))
+      ? ''
+      : displayWhatsAppBody(o.last_preview, o.last_preview_meta || o.meta),
     unread_count: o.unread_count || 0,
     created_at: o.created_at,
   };
@@ -122,11 +134,139 @@ function serializeMessage(row) {
   return {
     id: o.id,
     direction: o.direction,
-    body: o.body,
+    body: displayWhatsAppBody(o.body, o.meta),
     meta: o.meta && typeof o.meta === 'object' ? o.meta : {},
     status: o.status,
     user_name: o.User?.name || o.user_name || null,
     created_at: o.created_at,
+  };
+}
+
+async function findStoredByWaId(waId) {
+  if (!waId) return { waRow: null, crmRow: null };
+  const waRow = await WhatsAppMessage.findOne({
+    where: { meta: { [Op.contains]: { wa_id: waId } } },
+    order: [['id', 'DESC']],
+  });
+  const crmRow = await Message.findOne({
+    where: {
+      channel: 'whatsapp',
+      [Op.or]: [
+        { meta: { [Op.contains]: { wa_id: waId } } },
+        ...(waRow ? [{ meta: { [Op.contains]: { conversation_message_id: waRow.id } } }] : []),
+      ],
+    },
+    order: [['id', 'DESC']],
+  });
+  return { waRow, crmRow };
+}
+
+/**
+ * Customer edited a WhatsApp message. Update the original bubble in place
+ * (WhatsApp shows "Edited" on the same message, not a new one).
+ */
+async function applyWhatsAppEdit({ name = null, phone = null, originalWaId = null, body = '', inner = null, eventId = null } = {}) {
+  const text = String(body || '').trim();
+  const placeholder = !text || isPlaceholderEditBody(text);
+  const { waRow, crmRow } = await findStoredByWaId(originalWaId);
+
+  if (!waRow) {
+    if (placeholder) {
+      whatsapp.logWhatsApp?.('info', 'edit_skipped', { reason: 'no_original', originalWaId });
+      return { skipped: true };
+    }
+    const mediaRef = inner ? whatsapp.inboundMediaRef(inner) : null;
+    return ingestWhatsAppMessage({
+      name,
+      phone,
+      body: text,
+      meta: {
+        wa_id: originalWaId || eventId || null,
+        type: (inner && inner.type) || 'text',
+        edited: true,
+        edited_at: new Date().toISOString(),
+        ...(mediaRef ? { media_id: mediaRef.id } : {}),
+      },
+    });
+  }
+
+  const nextMeta = {
+    ...(waRow.meta && typeof waRow.meta === 'object' ? waRow.meta : {}),
+    edited: true,
+    edited_at: new Date().toISOString(),
+    ...(eventId ? { edit_wa_id: eventId } : {}),
+  };
+  if (inner && inner.type) nextMeta.type = inner.type;
+  const patch = { meta: nextMeta };
+  if (!placeholder) patch.body = text;
+  if (typeof waRow.update === 'function') await waRow.update(patch);
+  else await WhatsAppMessage.update(patch, { where: { id: waRow.id } });
+
+  if (crmRow) {
+    const crmMeta = {
+      ...(crmRow.meta && typeof crmRow.meta === 'object' ? crmRow.meta : {}),
+      edited: true,
+      edited_at: nextMeta.edited_at,
+    };
+    const crmPatch = { meta: crmMeta };
+    if (!placeholder) crmPatch.body = text;
+    if (typeof crmRow.update === 'function') await crmRow.update(crmPatch);
+    else await Message.update(crmPatch, { where: { id: crmRow.id } });
+  }
+
+  if (!placeholder) {
+    const thread = await WhatsAppThread.findByPk(waRow.thread_id);
+    if (thread) {
+      const last = await WhatsAppMessage.findOne({
+        where: { thread_id: thread.id },
+        order: [['id', 'DESC']],
+      });
+      if (last && last.id === waRow.id) {
+        await thread.update({ last_preview: previewOf(text) });
+      }
+    }
+  }
+
+  return {
+    threadId: waRow.thread_id,
+    messageId: waRow.id,
+    customerMessageId: crmRow ? crmRow.id : null,
+    edited: true,
+  };
+}
+
+/**
+ * Customer reacted to a WhatsApp message. Attach the emoji to the original
+ * bubble (WhatsApp does not add a new "[reaction message]" row).
+ */
+async function applyWhatsAppReaction({ originalWaId = null, emoji = '', eventId = null, from = 'in' } = {}) {
+  const { waRow, crmRow } = await findStoredByWaId(originalWaId);
+  if (!waRow) {
+    whatsapp.logWhatsApp?.('info', 'reaction_skipped', { reason: 'no_original', originalWaId, emoji });
+    return { skipped: true };
+  }
+  const nextMeta = mergeMessageReactions(
+    waRow.meta && typeof waRow.meta === 'object' ? waRow.meta : {},
+    { emoji, from, eventId },
+  );
+  if (typeof waRow.update === 'function') await waRow.update({ meta: nextMeta });
+  else await WhatsAppMessage.update({ meta: nextMeta }, { where: { id: waRow.id } });
+
+  if (crmRow) {
+    const crmMeta = mergeMessageReactions(
+      crmRow.meta && typeof crmRow.meta === 'object' ? crmRow.meta : {},
+      { emoji, from, eventId },
+    );
+    if (typeof crmRow.update === 'function') await crmRow.update({ meta: crmMeta });
+    else await Message.update({ meta: crmMeta }, { where: { id: crmRow.id } });
+  }
+
+  return {
+    threadId: waRow.thread_id,
+    messageId: waRow.id,
+    customerMessageId: crmRow ? crmRow.id : null,
+    reacted: true,
+    emoji,
   };
 }
 
@@ -135,6 +275,61 @@ async function existingCustomerId(id) {
   if (!Number.isInteger(n) || n < 1) return null;
   const row = await Customer.findByPk(n, { attributes: ['id'] });
   return row ? n : null;
+}
+
+/**
+ * Meta re-delivers a webhook (for up to 7 days) when it does not get a 200 in
+ * time. The WhatsApp message id is unique, so a second delivery of the same id
+ * on the same chat is a repeat and must not create a second bubble, unread
+ * count or notification. A failed lookup is treated as "not a repeat".
+ * @param {number} threadId
+ * @param {string|null|undefined} waId
+ * @returns {Promise<object|null>}
+ */
+async function findDuplicateInbound(threadId, waId) {
+  if (!threadId || !waId) return null;
+  try {
+    const row = await WhatsAppMessage.findOne({
+      where: {
+        thread_id: threadId,
+        direction: 'in',
+        meta: { [Op.contains]: { wa_id: String(waId) } },
+      },
+      attributes: ['id', 'thread_id', 'direction', 'meta'],
+    });
+    /** Trust the row only if it really carries this id. */
+    return row && row.meta && row.meta.wa_id === String(waId) && row.direction === 'in' ? row : null;
+  } catch (err) {
+    whatsapp.logWhatsApp?.('error', 'duplicate_check_failed', { error: String(err.message) });
+    return null;
+  }
+}
+
+const SERVICE_WINDOW_MS = 24 * 3600 * 1000;
+
+/**
+ * Meta's customer service window: free-text replies are only delivered within
+ * 24 hours of the customer's last WhatsApp message. Outside it, only an
+ * approved template can be sent.
+ * @param {Array<{ direction: string, created_at: string|Date, body?: string, meta?: object }>} rows
+ * @param {number} [now]
+ * @returns {{ open: boolean, last_inbound_at: string|null, expires_at: string|null }}
+ */
+function serviceWindow(rows, now = Date.now()) {
+  let last = 0;
+  for (const row of rows || []) {
+    if (!row || row.direction !== 'in') continue;
+    if (isEditPlaceholder(row) || isReactionPlaceholder(row)) continue;
+    const at = new Date(row.created_at).getTime();
+    if (Number.isFinite(at) && at > last) last = at;
+  }
+  if (!last) return { open: false, last_inbound_at: null, expires_at: null };
+  const expires = last + SERVICE_WINDOW_MS;
+  return {
+    open: expires > now,
+    last_inbound_at: new Date(last).toISOString(),
+    expires_at: new Date(expires).toISOString(),
+  };
 }
 
 async function ingestChannelMessage({ channel = 'whatsapp', name = null, phone = null, body = '', meta = {} }) {
@@ -149,6 +344,20 @@ async function ingestChannelMessage({ channel = 'whatsapp', name = null, phone =
   const matchedId = match ? await existingCustomerId(await matchCustomer(match)) : null;
 
   let thread = await WhatsAppThread.findOne({ where: { channel: ch, phone: key } });
+  if (thread && ch === 'whatsapp') {
+    const repeat = await findDuplicateInbound(thread.id, meta && meta.wa_id);
+    if (repeat) {
+      return {
+        duplicate: true,
+        threadId: thread.id,
+        messageId: repeat.id,
+        customerMessageId: null,
+        customerId: null,
+        leadId: thread.lead_id || null,
+        status: thread.status,
+      };
+    }
+  }
   if (!thread) {
     thread = await WhatsAppThread.create({
       channel: ch,
@@ -447,9 +656,16 @@ async function getThread(threadId) {
   });
   if (thread.unread_count) await thread.update({ unread_count: 0 });
   const matched = await matchedCustomerName(thread.matched_customer_id || thread.customer_id);
+  const serialized = serializeThread(thread, { matched_customer_name: matched && matched.name });
+  serialized.unread_count = 0;
+  const plainMessages = messages.map(plain);
+  if (normalizeChannel(thread.channel) === 'whatsapp') {
+    serialized.service_window = serviceWindow(plainMessages);
+    serialized.whatsapp_opted_out = await whatsappConsent.isOptedOut(thread.phone);
+  }
   return {
-    thread: serializeThread(thread, { matched_customer_name: matched && matched.name }),
-    messages: messages.map(serializeMessage),
+    thread: serialized,
+    messages: foldWhatsAppEditPlaceholders(plainMessages).map(serializeMessage),
   };
 }
 
@@ -461,6 +677,37 @@ async function setThreadStatus(threadId, status) {
   }
   await thread.update({ status, unread_count: status === 'ignored' ? 0 : thread.unread_count });
   return getThread(threadId);
+}
+
+/**
+ * Permanently remove chats marked Not a lead. Converted leads and Needs
+ * review chats are never deleted.
+ */
+async function deleteNotLeadThreads(channel = 'whatsapp') {
+  const ch = channel && channel !== 'all' ? normalizeChannel(channel) : 'whatsapp';
+  const threads = await WhatsAppThread.findAll({
+    where: { status: 'ignored', channel: ch },
+    attributes: ['id'],
+  });
+  const ids = threads.map((row) => Number(row.id)).filter((id) => Number.isInteger(id) && id > 0);
+  if (!ids.length) return { deleted: 0, channel: ch };
+  await WhatsAppMessage.destroy({ where: { thread_id: { [Op.in]: ids } } });
+  const deleted = await WhatsAppThread.destroy({
+    where: { id: { [Op.in]: ids }, status: 'ignored', channel: ch },
+  });
+  try {
+    const { Notification } = require('../models');
+    await Notification.destroy({
+      where: {
+        kind: 'whatsapp_message',
+        entity_type: 'conversation_thread',
+        entity_id: { [Op.in]: ids },
+      },
+    });
+  } catch (err) {
+    console.error('[messages] could not clear chat notifications', err.message);
+  }
+  return { deleted: Number(deleted) || ids.length, channel: ch };
 }
 
 async function copyThreadMessagesToCustomer(thread, customerId, leadId) {
@@ -479,6 +726,8 @@ async function copyThreadMessagesToCustomer(thread, customerId, leadId) {
   );
   for (const row of rows) {
     if (copiedIds.has(Number(row.id))) continue;
+    const copied = plain(row);
+    if (isEditPlaceholder(copied) || isReactionPlaceholder(copied)) continue;
     const meta = row.meta && typeof row.meta === 'object' ? { ...row.meta } : {};
     if (meta.stored_name && !meta.file_id) {
       const disk = path.join(DATA_DIR, 'files', meta.stored_name);
@@ -604,11 +853,15 @@ module.exports = {
   INBOX_CHANNELS,
   ingestChannelMessage,
   ingestWhatsAppMessage,
+  applyWhatsAppEdit,
+  applyWhatsAppReaction,
   attachInboundMedia,
   listThreads,
   getThread,
   setThreadStatus,
+  deleteNotLeadThreads,
   convertThread,
   replyOnThread,
   serializeThread,
+  serviceWindow,
 };

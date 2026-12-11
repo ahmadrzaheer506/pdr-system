@@ -44,7 +44,7 @@ Cost is usage-based — for one scheduling run per day, expect **pennies per day
 
 ## 3. WhatsApp Business Platform (Meta Cloud API)
 
-**Powers:** customer WhatsApp conversations in the CRM, sending quotes as PDF documents, automatic quote follow-ups (§9.1, §9.4, §10.2).
+**Powers:** customer WhatsApp conversations in the CRM, sending quotes and invoices as PDF documents, automatic quote follow-ups (§9.1, §9.4, §10.2).
 
 What I need from you/Paul:
 1. **A Meta Business Manager (Business Portfolio)** for Paul Douglas Roofing, verified (business.facebook.com → Settings → Business Verification — needs Companies House details or a utility bill).
@@ -58,12 +58,20 @@ What I need from you/Paul:
    - Callback URL: `{APP_URL}/api/webhooks/whatsapp`
    - Verify token: whatever we set as `META_VERIFY_TOKEN` in `.env`
    - Subscribe to the `messages` field.
+   - Also subscribe to `account_update`, `message_template_status_update`, `message_template_quality_update`, `template_category_update`, `phone_number_quality_update` and `account_alerts`. These are Meta's warnings (policy violation, restriction, paused or rejected template, lowered limit). The app logs each one and raises a "WhatsApp account warning" notification for office users when action is needed.
 5. **Message templates submitted for approval** (Business Manager → WhatsApp Manager → Message Templates). Meta requires pre-approved templates for any business-initiated message (quotes, follow-ups). Drafts to submit (also in Settings → Templates in the app):
    - `quote_sent` — "Hi {{1}}, thanks for having us out. Your quotation from Paul Douglas Roofing is attached. Any questions, just reply here."
    - `quote_followup` — "Hi {{1}}, just checking you received our quotation for {{2}}. How are you getting on with it? Happy to answer any questions."
+   - `invoice_sent` — DOCUMENT header (PDF) plus body with one variable `{{1}}` (first name). Example: "Hi {{1}}, please find your invoice from Paul Douglas Roofing attached. Any questions, just reply here." Set `WHATSAPP_TEMPLATE_INVOICE` if the Meta name differs.
    - Approval typically takes minutes–48h; occasionally rejected and needs rewording. **Submit these early** — it's the only external review that can delay the WhatsApp go-live.
 
 **Platform rule to be aware of:** WhatsApp allows free-form replies only within 24h of the customer's last message; outside that window only approved templates can be sent. The app handles this automatically (templates for outbound-initiated, free-form inside the window).
+
+**Opt-in and opt-out (Meta Business Messaging Policy):** a business may only start a WhatsApp conversation with people who agreed to it, and must honour every request to stop. Numbers that get blocked or reported are restricted by Meta. The app enforces this:
+- A customer who replies `STOP` (or `UNSUBSCRIBE`) is marked "Do not WhatsApp". Quotes, invoices and follow-ups are then refused on WhatsApp for that number until the customer replies `START` or the office changes the permission on the customer record.
+- Automatic quote follow-ups go by WhatsApp only when the customer has messaged the business number on WhatsApp, chose WhatsApp on the website form, or the office recorded "Agreed to WhatsApp". Otherwise that step is sent by email, or skipped when there is no email address.
+- The permission is per phone number, under **WhatsApp permission** on the customer record.
+- `WHATSAPP_GRAPH_VERSION` (optional) sets the Graph API version used for WhatsApp calls; the default is `v21.0`.
 
 **Team WhatsApp group caveat (from the PRD):** Meta's API cannot join or read Paul's existing personal team group — that's a hard platform limit. The app ships with per-job chat + an all-staff channel as the replacement; the customer-facing WhatsApp integration is unaffected.
 

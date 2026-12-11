@@ -292,6 +292,43 @@ describe('QuoteBuilder', () => {
     expect(screen.getByLabelText(/what's not included/i)).toHaveValue('Parking charges');
   });
 
+  it('saves payment percents without stale stored amounts of 0', async () => {
+    const user = userEvent.setup();
+    render(
+      <QuoteBuilder
+        open
+        onClose={() => {}}
+        customerId={1}
+        customer={CUSTOMER}
+        existingQuote={{
+          id: 61,
+          title: 'Charlotte re-roof',
+          items: [{ description: 'Roofing works', qty: 1, unit_price: 13546, vat_code: 'standard', kind: 'both' }],
+          payment_schedule: [
+            { label: 'Deposit on acceptance', percent: 10, amount: 0, trigger: 'On written acceptance of this quotation' },
+            { label: 'Felt and batten', percent: 20, amount: 0, trigger: 'Due when roof is under felt and batten' },
+            { label: 'Tiles installed', percent: 20, amount: 0, trigger: 'Due when all tiles have been installed' },
+            { label: 'Completion', percent: 50, amount: 16255.2, trigger: 'Remaining balance due on completion' },
+          ],
+        }}
+        onSaved={() => {}}
+      />
+    );
+    await screen.findByDisplayValue('Charlotte re-roof');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => {
+      expect(api.put).toHaveBeenCalled();
+    });
+    const body = api.put.mock.calls.find((call) => call[0] === '/quotes/61')[1];
+    expect(body.payment_schedule).toEqual([
+      { label: 'Deposit on acceptance', percent: 10, trigger: 'On written acceptance of this quotation' },
+      { label: 'Felt and batten', percent: 20, trigger: 'Due when roof is under felt and batten' },
+      { label: 'Tiles installed', percent: 20, trigger: 'Due when all tiles have been installed' },
+      { label: 'Completion', percent: 50, trigger: 'Remaining balance due on completion' },
+    ]);
+    expect(body.payment_schedule.every((st) => st.amount === undefined)).toBe(true);
+  });
+
   it('lists optional extras after the works total and never includes them', async () => {
     const user = userEvent.setup();
     render(

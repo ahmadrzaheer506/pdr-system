@@ -13,11 +13,27 @@ describe('notificationPrefs (requirement 13.2)', () => {
     expect(wantsInApp({}, 'visit_booked', 'OFFICE')).toBe(false);
     expect(wantsInApp({}, 'team_chat', 'STAFF')).toBe(true);
     expect(wantsInApp({}, 'team_chat', 'OFFICE')).toBe(true);
+    expect(wantsInApp({}, 'job_chat', 'STAFF')).toBe(true);
+    expect(wantsInApp({}, 'job_chat', 'OFFICE')).toBe(true);
     expect(wantsInApp({}, 'whatsapp_message', 'OFFICE')).toBe(true);
     expect(wantsInApp({}, 'whatsapp_message', 'STAFF')).toBe(false);
     expect(wantsInApp({ in_app: { team_chat: false } }, 'team_chat', 'STAFF')).toBe(false);
     expect(wantsEmail({ email: { crew_added: true } }, 'crew_added', 'OFFICE')).toBe(false);
     expect(wantsEmail({ email: { crew_added: true } }, 'crew_added', 'STAFF')).toBe(true);
+  });
+
+  test('WhatsApp account warnings are on by default for office and never offered to staff', () => {
+    expect(wantsInApp({}, 'whatsapp_alert', 'OFFICE')).toBe(true);
+    expect(wantsInApp({}, 'whatsapp_alert', 'ADMIN')).toBe(true);
+    expect(wantsInApp(null, 'whatsapp_alert', 'ADMIN')).toBe(true);
+    expect(wantsInApp({ in_app: { whatsapp_alert: false } }, 'whatsapp_alert', 'ADMIN')).toBe(false);
+    expect(wantsInApp({}, 'whatsapp_alert', 'STAFF')).toBe(false);
+    expect(kindsForRole('OFFICE')).toContain('whatsapp_alert');
+    expect(kindsForRole('STAFF')).not.toContain('whatsapp_alert');
+    expect(emptyPrefs('OFFICE').in_app.whatsapp_alert).toBe(true);
+    expect(parsePreferences({ in_app: { whatsapp_alert: false } }, 'OFFICE').value.in_app.whatsapp_alert).toBe(false);
+    expect(parsePreferences({ in_app: { new_enquiry: true } }, 'OFFICE').value.in_app.whatsapp_alert).toBe(true);
+    expect(parsePreferences({ in_app: { whatsapp_alert: true } }, 'STAFF').error).toMatch(/Unknown in-app/);
   });
 
   test('office cannot store email flags', () => {
@@ -34,8 +50,8 @@ describe('notificationPrefs (requirement 13.2)', () => {
   });
 
   test('staff kinds include crew email; office kinds do not', () => {
-    expect(kindsForRole('STAFF')).toEqual(expect.arrayContaining(['crew_added', 'holiday_approved', 'visit_booked', 'team_chat']));
-    expect(kindsForRole('OFFICE')).toEqual(expect.arrayContaining(['new_enquiry', 'holiday_submitted', 'team_chat', 'whatsapp_message']));
+    expect(kindsForRole('STAFF')).toEqual(expect.arrayContaining(['crew_added', 'holiday_approved', 'visit_booked', 'team_chat', 'job_chat']));
+    expect(kindsForRole('OFFICE')).toEqual(expect.arrayContaining(['new_enquiry', 'holiday_submitted', 'team_chat', 'whatsapp_message', 'job_chat']));
     expect(emptyPrefs('STAFF').email).toEqual({ crew_added: false, crew_removed: false });
     expect(emptyPrefs('STAFF').in_app.visit_booked).toBe(true);
     expect(emptyPrefs('STAFF').in_app.team_chat).toBe(true);

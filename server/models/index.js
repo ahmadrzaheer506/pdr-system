@@ -191,6 +191,28 @@ const WhatsAppMessage = sequelize.define('WhatsAppMessage', {
   user_id: { type: DataTypes.INTEGER },
 }, { tableName: 'whatsapp_messages', timestamps: true, createdAt: 'created_at', updatedAt: false });
 
+/**
+ * WhatsApp messaging permission for one phone number (Meta Business Messaging
+ * Policy: opt-in before business-initiated messages, always honour opt-out).
+ * `phone` uses the same key as WhatsAppThread.phone.
+ */
+const WhatsAppConsent = sequelize.define('WhatsAppConsent', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  phone: { type: DataTypes.TEXT, allowNull: false, unique: true },
+  status: {
+    type: DataTypes.TEXT,
+    allowNull: false,
+    validate: { isIn: { args: [['opted_in', 'opted_out']], msg: 'Invalid WhatsApp consent status' } },
+  },
+  source: {
+    type: DataTypes.TEXT,
+    allowNull: false,
+    defaultValue: 'office',
+    validate: { isIn: { args: [['keyword', 'office', 'website']], msg: 'Invalid WhatsApp consent source' } },
+  },
+  user_id: { type: DataTypes.INTEGER },
+}, { tableName: 'whatsapp_consents', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' });
+
 const Message = sequelize.define('Message', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   customer_id: { type: DataTypes.INTEGER, allowNull: false },
@@ -781,6 +803,7 @@ module.exports = {
   Lead,
   WhatsAppThread,
   WhatsAppMessage,
+  WhatsAppConsent,
   Message,
   Appointment,
   AppointmentAssignee,

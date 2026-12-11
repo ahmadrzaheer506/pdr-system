@@ -253,6 +253,89 @@ describe('CustomerTimeline (requirement 2.3)', () => {
     expect(screen.getByText('Photo')).toBeInTheDocument();
   });
 
+  it('stamps Edited on the original WhatsApp bubble and hides leftover [edit message]', () => {
+    render(<CustomerTimeline items={[
+      {
+        id: 'message-1',
+        type: 'message',
+        at: '2026-12-02T17:49:00Z',
+        summary: 'Hi Thankyou very much',
+        meta: { channel: 'whatsapp', direction: 'in', status: 'received' },
+      },
+      {
+        id: 'message-2',
+        type: 'message',
+        at: '2026-12-02T17:50:00Z',
+        summary: '[edit message]',
+        meta: { channel: 'whatsapp', direction: 'in', status: 'received', type: 'edit' },
+      },
+    ]} />);
+    expect(screen.getByText('Hi Thankyou very much')).toBeInTheDocument();
+    expect(screen.getByText(/Edited/)).toBeInTheDocument();
+    expect(screen.queryByText('[edit message]')).not.toBeInTheDocument();
+  });
+
+  it('does not stamp Edited on quote or job rows when an edit placeholder is leftover', () => {
+    render(<CustomerTimeline items={[
+      {
+        id: 'activity-10',
+        type: 'quote',
+        at: '2026-12-02T12:00:00Z',
+        summary: 'Quote Q-2026-0061 created - £16,255.20',
+        meta: { kind: 'quote_created' },
+      },
+      {
+        id: 'message-edit',
+        type: 'message',
+        at: '2026-12-02T17:50:00Z',
+        summary: '[edit message]',
+        meta: { channel: 'whatsapp', direction: 'in', type: 'edit' },
+      },
+    ]} />);
+    expect(screen.getByText(/Quote Q-2026-0061/)).toBeInTheDocument();
+    expect(screen.queryByText(/Edited/)).not.toBeInTheDocument();
+    expect(screen.queryByText('[edit message]')).not.toBeInTheDocument();
+  });
+
+  it('shows a readable label instead of [unsupported message]', () => {
+    render(<CustomerTimeline items={[{
+      id: 'message-unsup',
+      type: 'message',
+      at: '2026-12-02T21:02:00Z',
+      summary: '[unsupported message]',
+      meta: { channel: 'whatsapp', direction: 'in', status: 'received', type: 'unsupported' },
+    }]} />);
+    expect(screen.getByText(/isn’t available here/i)).toBeInTheDocument();
+    expect(screen.queryByText('[unsupported message]')).not.toBeInTheDocument();
+  });
+
+  it('shows a WhatsApp reaction on the original bubble and hides leftover [reaction message]', () => {
+    render(<CustomerTimeline items={[
+      {
+        id: 'message-1',
+        type: 'message',
+        at: '2026-12-03T15:38:00Z',
+        summary: 'Please send the invoice',
+        meta: {
+          channel: 'whatsapp',
+          direction: 'in',
+          status: 'received',
+          reactions: [{ emoji: '👍', from: 'in' }],
+        },
+      },
+      {
+        id: 'message-2',
+        type: 'message',
+        at: '2026-12-03T15:40:00Z',
+        summary: '[reaction message]',
+        meta: { channel: 'whatsapp', direction: 'in', status: 'received', type: 'reaction' },
+      },
+    ]} />);
+    expect(screen.getByText('Please send the invoice')).toBeInTheDocument();
+    expect(screen.getByLabelText('Reaction 👍')).toBeInTheDocument();
+    expect(screen.queryByText('[reaction message]')).not.toBeInTheDocument();
+  });
+
   it('labels property type and roof type on a website enquiry', () => {
     render(<CustomerTimeline items={[{
       id: 'message-web',

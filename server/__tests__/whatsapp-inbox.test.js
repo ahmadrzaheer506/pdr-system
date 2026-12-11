@@ -5,6 +5,7 @@ jest.mock('../models', () => ({
     create: jest.fn(),
     findAll: jest.fn(),
     count: jest.fn(),
+    destroy: jest.fn(),
   },
   WhatsAppMessage: {
     create: jest.fn(),
@@ -12,8 +13,10 @@ jest.mock('../models', () => ({
     findOne: jest.fn(),
     findByPk: jest.fn(),
     update: jest.fn(),
+    destroy: jest.fn(),
   },
-  Message: { create: jest.fn(), findAll: jest.fn(), findByPk: jest.fn(), update: jest.fn() },
+  Notification: { destroy: jest.fn() },
+  Message: { create: jest.fn(), findAll: jest.fn(), findOne: jest.fn(), findByPk: jest.fn(), update: jest.fn() },
   Customer: { findByPk: jest.fn(), findAll: jest.fn() },
   Lead: {},
   User: {},
@@ -55,6 +58,7 @@ jest.mock('../db', () => ({
   plain: (row) => (row && typeof row.toJSON === 'function' ? row.toJSON() : { ...row }),
 }));
 
+const { Op } = require('sequelize');
 const { WhatsAppThread, WhatsAppMessage, Message, Customer } = require('../models');
 const fs = require('fs');
 const path = require('path');
@@ -64,8 +68,12 @@ const whatsapp = require('../integrations/whatsapp');
 const customerFiles = require('../customerFiles');
 const {
   ingestWhatsAppMessage,
+  applyWhatsAppEdit,
+  applyWhatsAppReaction,
   convertThread,
   attachInboundMedia,
+  getThread,
+  deleteNotLeadThreads,
 } = require('../services/whatsappInbox');
 
 describe('WhatsApp inbox (no auto-lead)', () => {
@@ -75,6 +83,7 @@ describe('WhatsApp inbox (no auto-lead)', () => {
     WhatsAppMessage.create.mockImplementation(async (row) => ({ id: 51, ...row }));
     ingestInbound.mockResolvedValue({ customerId: 9, leadId: 40, messageId: null });
     Message.findAll.mockResolvedValue([]);
+    Message.findOne.mockResolvedValue(null);
     Customer.findByPk.mockImplementation(async (id) => (id ? { id: Number(id) } : null));
   });
 
@@ -504,5 +513,171 @@ describe('WhatsApp inbox (no auto-lead)', () => {
     const result = await convertThread(8);
     expect(result.already).toBe(true);
     expect(ingestInbound).not.toHaveBeenCalled();
+  });
+
+  test('an inbound edit updates the original bubble and does not notify', async () => {
+    const waRow = {
+      id: 51,
+      thread_id: 8,
+      body: 'Hi Thankyou very much',
+      meta: { wa_id: 'wamid.orig', type: 'text' },
+      update: jest.fn(async (patch) => Object.assign(waRow, patch)),
+    };
+    const crmRow = {
+      id: 90,
+      body: 'Hi Thankyou very much',
+      meta: { wa_id: 'wamid.orig' },
+      update: jest.fn(async (patch) => Object.assign(crmRow, patch)),
+    };
+    WhatsAppMessage.findOne.mockImplementation(async ({ where }) => {
+      if (where && where.thread_id === 8) return waRow;
+      if (where && where.meta) return waRow;
+      return null;
+    });
+    Message.findOne.mockResolvedValue(crmRow);
+    WhatsAppThread.findByPk.mockResolvedValue({
+      id: 8,
+      update: jest.fn(),
+    });
+
+    const result = await applyWhatsAppEdit({
+      name: 'Lauren Moore',
+      phone: '+447722732661',
+      originalWaId: 'wamid.orig',
+      body: 'Updated after talking to owners',
+      inner: { type: 'text', text: { body: 'Updated after talking to owners' } },
+      eventId: 'wamid.edit',
+    });
+
+    expect(result).toEqual(expect.objectContaining({ edited: true, messageId: 51 }));
+    expect(waRow.update).toHaveBeenCalledWith(expect.objectContaining({
+      body: 'Updated after talking to owners',
+      meta: expect.objectContaining({ edited: true, wa_id: 'wamid.orig', edit_wa_id: 'wamid.edit' }),
+    }));
+    expect(crmRow.update).toHaveBeenCalledWith(expect.objectContaining({
+      body: 'Updated after talking to owners',
+    }));
+    expect(WhatsAppMessage.create).not.toHaveBeenCalled();
+    expect(notifyOffice).not.toHaveBeenCalled();
+  });
+
+  test('a placeholder edit with no original message is skipped', async () => {
+    WhatsAppMessage.findOne.mockResolvedValue(null);
+    Message.findOne.mockResolvedValue(null);
+    const result = await applyWhatsAppEdit({
+      originalWaId: 'wamid.missing',
+      body: '',
+      eventId: 'wamid.edit',
+    });
+    expect(result).toEqual({ skipped: true });
+    expect(WhatsAppMessage.create).not.toHaveBeenCalled();
+    expect(notifyOffice).not.toHaveBeenCalled();
+  });
+
+  test('getThread hides leftover [edit message] bubbles', async () => {
+    WhatsAppThread.findByPk.mockResolvedValue({
+      id: 8,
+      display_phone: '+4477',
+      display_name: 'Lauren',
+      status: 'pending',
+      unread_count: 0,
+      last_preview: '[edit message]',
+      update: jest.fn(),
+    });
+    WhatsAppMessage.findAll.mockResolvedValue([
+      {
+        id: 1,
+        direction: 'in',
+        body: 'Hi Thankyou very much',
+        meta: { type: 'text', wa_id: 'wamid.orig' },
+        status: 'received',
+        created_at: '2026-12-02T17:49:00Z',
+        toJSON() { return this; },
+      },
+      {
+        id: 2,
+        direction: 'in',
+        body: '[edit message]',
+        meta: { type: 'edit' },
+        status: 'received',
+        created_at: '2026-12-02T17:50:00Z',
+        toJSON() { return this; },
+      },
+    ]);
+    const result = await getThread(8);
+    expect(result.messages.map((m) => m.id)).toEqual([1]);
+    expect(result.messages[0].meta).toEqual(expect.objectContaining({ edited: true }));
+    expect(result.thread.last_preview).toBe('');
+  });
+
+  test('an inbound reaction attaches to the original bubble and does not notify', async () => {
+    const waRow = {
+      id: 51,
+      thread_id: 8,
+      body: 'Hi Paul, James has just asked me to make contact for an invoice',
+      meta: { wa_id: 'wamid.orig', type: 'text' },
+      update: jest.fn(async (patch) => Object.assign(waRow, patch)),
+    };
+    WhatsAppMessage.findOne.mockResolvedValue(waRow);
+    Message.findOne.mockResolvedValue(null);
+
+    const result = await applyWhatsAppReaction({
+      originalWaId: 'wamid.orig',
+      emoji: '👍',
+      eventId: 'wamid.react',
+      from: 'in',
+    });
+
+    expect(result).toEqual(expect.objectContaining({ reacted: true, messageId: 51, emoji: '👍' }));
+    expect(waRow.update).toHaveBeenCalledWith({
+      meta: expect.objectContaining({
+        wa_id: 'wamid.orig',
+        reactions: [expect.objectContaining({ emoji: '👍', from: 'in' })],
+      }),
+    });
+    expect(WhatsAppMessage.create).not.toHaveBeenCalled();
+    expect(notifyOffice).not.toHaveBeenCalled();
+  });
+
+  test('removing a reaction clears that sender emoji without a new bubble', async () => {
+    const waRow = {
+      id: 51,
+      thread_id: 8,
+      meta: { wa_id: 'wamid.orig', reactions: [{ emoji: '👍', from: 'in' }] },
+      update: jest.fn(async (patch) => Object.assign(waRow, patch)),
+    };
+    WhatsAppMessage.findOne.mockResolvedValue(waRow);
+    Message.findOne.mockResolvedValue(null);
+    await applyWhatsAppReaction({ originalWaId: 'wamid.orig', emoji: '', from: 'in' });
+    expect(waRow.update).toHaveBeenCalledWith({
+      meta: expect.objectContaining({ reactions: [] }),
+    });
+  });
+
+  test('deleteNotLeadThreads removes ignored WhatsApp chats only', async () => {
+    const { Notification } = require('../models');
+    WhatsAppThread.findAll.mockResolvedValue([{ id: 8 }, { id: 9 }]);
+    WhatsAppMessage.destroy.mockResolvedValue(4);
+    WhatsAppThread.destroy.mockResolvedValue(2);
+    Notification.destroy.mockResolvedValue(2);
+    const result = await deleteNotLeadThreads('whatsapp');
+    expect(result).toEqual({ deleted: 2, channel: 'whatsapp' });
+    expect(WhatsAppThread.findAll).toHaveBeenCalledWith(expect.objectContaining({
+      where: { status: 'ignored', channel: 'whatsapp' },
+    }));
+    expect(WhatsAppMessage.destroy).toHaveBeenCalledWith({
+      where: { thread_id: { [Op.in]: [8, 9] } },
+    });
+    expect(WhatsAppThread.destroy).toHaveBeenCalledWith({
+      where: { id: { [Op.in]: [8, 9] }, status: 'ignored', channel: 'whatsapp' },
+    });
+  });
+
+  test('deleteNotLeadThreads does not run when nothing is ignored', async () => {
+    WhatsAppThread.findAll.mockResolvedValue([]);
+    const result = await deleteNotLeadThreads('whatsapp');
+    expect(result.deleted).toBe(0);
+    expect(WhatsAppMessage.destroy).not.toHaveBeenCalled();
+    expect(WhatsAppThread.destroy).not.toHaveBeenCalled();
   });
 });

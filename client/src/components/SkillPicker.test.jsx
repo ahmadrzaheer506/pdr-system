@@ -30,4 +30,15 @@ describe('SkillPicker', () => {
     await user.click(screen.getByRole('button', { name: /roofing advanced/i }));
     expect(onChange).toHaveBeenLastCalledWith([{ skill_id: 1, level: 'advanced' }]);
   });
+
+  it('selects every listed skill at Competent', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<SkillPicker catalogue={CATALOGUE} value={[]} onChange={onChange} />);
+    await user.click(screen.getByRole('button', { name: /select all skills/i }));
+    expect(onChange).toHaveBeenCalledWith([
+      { skill_id: 1, level: 'competent' },
+      { skill_id: 2, level: 'competent' },
+    ]);
+  });
 });

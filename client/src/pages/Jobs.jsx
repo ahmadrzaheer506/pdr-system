@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Briefcase } from 'lucide-react';
 import { api, money, fmtDate } from '../lib/api';
 import { PageLoading, StatusBadge, PriorityBadge, EmptyState, useToast, Toast } from '../components/ui.jsx';
@@ -88,16 +88,32 @@ function JobCard({ job, onOpen }) {
 }
 
 export default function Jobs() {
+  const [params, setParams] = useSearchParams();
+  const openJob = Number(params.get('job')) || null;
+  const focusChat = params.get('chat') === '1';
   const [status, setStatus] = useState('ALL');
   const [priority, setPriority] = useState('ALL');
   const [q, setQ] = useState('');
   const [createdFrom, setCreatedFrom] = useState('');
   const [createdTo, setCreatedTo] = useState('');
   const [data, setData] = useState(null);
-  const [openJob, setOpenJob] = useState(null);
   const [staff, setStaff] = useState([]);
   const wideList = useWideList();
   const { toast, show } = useToast();
+
+  const setOpenJob = (id) => {
+    const next = new URLSearchParams(params);
+    if (id) {
+      next.set('job', String(id));
+      // List/header open is not a notification click — do not keep chat=1
+      // from a previous Job Chat alert on another job.
+      if (Number(params.get('job')) !== Number(id)) next.delete('chat');
+    } else {
+      next.delete('job');
+      next.delete('chat');
+    }
+    setParams(next, { replace: true });
+  };
 
   const load = () => {
     const params = new URLSearchParams();
@@ -214,6 +230,7 @@ export default function Jobs() {
 
       <JobModal
         jobId={openJob}
+        focusChat={focusChat}
         onClose={() => setOpenJob(null)}
         onChanged={() => { load(); }}
         staff={staff}

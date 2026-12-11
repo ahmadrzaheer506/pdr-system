@@ -10,6 +10,7 @@ const meta = require('../integrations/meta');
 const contacts = require('../customerContacts');
 const { nextRef } = require('../db');
 const { normalisePhone } = require('../phone');
+const whatsappConsent = require('./whatsappConsent');
 
 /**
  * Stop remaining follow-ups for quotes already sent when this inbound arrived.
@@ -53,8 +54,13 @@ async function sendWhatsAppTextOrTemplate(destPhone, body, template, templatePar
 /**
  * Send an outbound message to a customer on a channel.
  * kind: 'text' | 'document'. Returns the created message row id + simulated flag.
+ *
+ * WhatsApp templates are business-initiated, so they are refused for a number
+ * that opted out. `requireWhatsAppOptIn` is for automatic sends (follow-ups):
+ * it also refuses numbers with no WhatsApp opt-in. Both refusals throw before
+ * anything is sent or recorded; see services/whatsappConsent.js.
  */
-async function sendToCustomer(customerId, channel, body, { userId = null, docUrl = null, docName = null, template = null, templateParams = [], templateHeaderDocument = null, subject = null, attachments = [], phone: phoneOverride = null, email: emailOverride = null, leadId = null, allowTextFallback = true, quoteId = null, quoteRef = null } = {}) {
+async function sendToCustomer(customerId, channel, body, { userId = null, docUrl = null, docName = null, template = null, templateParams = [], templateHeaderDocument = null, subject = null, attachments = [], phone: phoneOverride = null, email: emailOverride = null, leadId = null, allowTextFallback = true, quoteId = null, quoteRef = null, invoiceId = null, invoiceRef = null, requireWhatsAppOptIn = false } = {}) {
   const customer = await contacts.loadCustomerWithContacts(customerId);
   if (!customer) throw new Error('Customer not found');
   let destPhone = phoneOverride;
@@ -70,16 +76,47 @@ async function sendToCustomer(customerId, channel, body, { userId = null, docUrl
   destPhone = destPhone || customer.phone;
   destEmail = destEmail || customer.email;
 
+  if (channel === 'whatsapp' && destPhone && (template || requireWhatsAppOptIn)) {
+    try {
+      await whatsappConsent.assertCanSendTemplate({
+        customerId,
+        phone: destPhone,
+        requireOptIn: requireWhatsAppOptIn,
+      });
+    } catch (err) {
+      if (whatsappConsent.isConsentBlock(err)) {
+        whatsapp.logWhatsApp?.('info', 'send_blocked_by_consent', {
+          customerId,
+          quoteId: quoteId || null,
+          invoiceId: invoiceId || null,
+          template: template || null,
+          code: err.code || null,
+        });
+        throw err;
+      }
+      /** The permission check itself failed: send as before rather than block the office. */
+      whatsapp.logWhatsApp?.('error', 'consent_check_failed', { customerId, error: String(err.message) });
+    }
+  }
+
   let result = { simulated: true };
   let meta_ = {};
   if (quoteId) meta_.quote_id = quoteId;
   if (quoteRef) meta_.quote_ref = quoteRef;
+  if (invoiceId) meta_.invoice_id = invoiceId;
+  if (invoiceRef) meta_.invoice_ref = invoiceRef;
 
   try {
     if (channel === 'whatsapp') {
       if (!destPhone) throw new Error('Customer has no phone number on record');
       whatsapp.logWhatsApp?.('info', 'send_start', {
-        customerId, quoteId: quoteId || null, quoteRef: quoteRef || null, to: destPhone, template: template || null,
+        customerId,
+        quoteId: quoteId || null,
+        quoteRef: quoteRef || null,
+        invoiceId: invoiceId || null,
+        invoiceRef: invoiceRef || null,
+        to: destPhone,
+        template: template || null,
       });
       const attachPdf = docUrl && whatsapp.canMetaFetchMedia(docUrl);
       if (docUrl && !attachPdf) {
@@ -135,7 +172,14 @@ async function sendToCustomer(customerId, channel, body, { userId = null, docUrl
     }
   } catch (err) {
     whatsapp.logWhatsApp?.('error', 'send_failed', {
-      customerId, channel, quoteId: quoteId || null, quoteRef: quoteRef || null, error: err.message, graphCode: err.graphCode || null,
+      customerId,
+      channel,
+      quoteId: quoteId || null,
+      quoteRef: quoteRef || null,
+      invoiceId: invoiceId || null,
+      invoiceRef: invoiceRef || null,
+      error: err.message,
+      graphCode: err.graphCode || null,
     });
     if (isAddressingError(err)) throw err;
     meta_.error = err.message;
@@ -166,7 +210,14 @@ async function sendToCustomer(customerId, channel, body, { userId = null, docUrl
   });
   await Customer.update({ updated_at: new Date() }, { where: { id: customerId } });
   whatsapp.logWhatsApp?.('info', 'send_saved', {
-    customerId, channel, quoteId: quoteId || null, status, simulated: !!result.simulated, waId: result.wa_id || null, messageId: created.id,
+    customerId,
+    channel,
+    quoteId: quoteId || null,
+    invoiceId: invoiceId || null,
+    status,
+    simulated: !!result.simulated,
+    waId: result.wa_id || null,
+    messageId: created.id,
   });
   return {
     messageId: created.id,

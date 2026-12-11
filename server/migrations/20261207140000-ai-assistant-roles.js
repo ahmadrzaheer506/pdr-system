@@ -51,7 +51,13 @@ module.exports = {
       console.warn('[ai-roles] AI_RO_PASSWORD / AI_RW_PASSWORD not set; using local-dev passwords. Set them before production.');
     }
 
-    await sequelize.query('CREATE EXTENSION IF NOT EXISTS vector');
+    try {
+      await sequelize.query('CREATE EXTENSION IF NOT EXISTS vector');
+    } catch (err) {
+      // Local Postgres often has no pgvector package. The assistant schemas and
+      // roles below do not use the vector type yet, so startup can continue.
+      console.warn(`[ai-roles] pgvector is not installed (${err.message}). Skipping CREATE EXTENSION vector.`);
+    }
     await ensureRole(sequelize, RO_NAME, roPassword);
     await ensureRole(sequelize, RW_NAME, rwPassword);
 

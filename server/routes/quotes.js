@@ -5,7 +5,7 @@ const { Op } = require('sequelize');
 const { Quote, Customer, Followup, Job, Lead } = require('../models');
 const { nextRef, getSetting, money, DATA_DIR, plain } = require('../db');
 const { requireAuth, requireOffice, asyncHandler } = require('../auth');
-const { setStage, logActivity, resolveLeadForCustomer } = require('../services/pipeline');
+const { setStage, logActivity, resolveLeadForCustomer, syncStageForCreatedJob } = require('../services/pipeline');
 const { sendToCustomer } = require('../services/messenger');
 const { scheduleForQuote, render, cancelPendingForQuote, updateFollowupSchedule, cancelFollowup } = require('../services/followups');
 const { resolveRule, ensureTask, resolveQuoteFollowupTask } = require('../services/taskEngine');
@@ -593,6 +593,16 @@ router.post('/:id/decision', asyncHandler(async (req, res) => {
     }
 
     const { job, jobValue } = await createJobFromAcceptedQuote(quote, customer, acceptedExtras);
+    try {
+      await syncStageForCreatedJob({
+        customer_id: customer.id,
+        lead_id: quote.lead_id || job.lead_id || null,
+        title: quote.title,
+        status: 'PENDING',
+      }, req.user.id);
+    } catch (err) {
+      console.error('[quotes] could not move lead after creating job', job.id, err.message);
+    }
     await logActivity(
       customer.id,
       req.user.id,

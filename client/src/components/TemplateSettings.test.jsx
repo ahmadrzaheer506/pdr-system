@@ -14,6 +14,7 @@ const SETTINGS = {
       quote_sent_whatsapp: 'Hi {name}',
       quote_email_subject: 'Quote {ref}',
       quote_email_body: 'Body',
+      invoice_sent_whatsapp: 'Hi {name} invoice {ref}',
       invoice_email_subject: 'Inv {ref}',
       invoice_email_body: 'Inv body',
       custom: [],

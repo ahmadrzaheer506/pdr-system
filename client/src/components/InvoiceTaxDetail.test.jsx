@@ -101,7 +101,19 @@ describe('InvoiceTaxDetail (requirement 11.2)', () => {
       <InvoiceTaxDetail invoice={DRAFT} onClose={() => {}} onSaved={() => {}} onError={() => {}} onSent={onSent} />,
     );
     await user.click(screen.getByRole('button', { name: /send email/i }));
-    expect(api.post).toHaveBeenCalledWith('/invoices/12/send');
+    expect(api.post).toHaveBeenCalledWith('/invoices/12/send', { channels: ['email'] });
+    expect(onSent).toHaveBeenCalled();
+  });
+
+  it('sends WhatsApp from the drawer', async () => {
+    const user = userEvent.setup();
+    const onSent = vi.fn();
+    api.post.mockResolvedValue({ ok: true, whatsapp: { waId: 'wamid.1' } });
+    renderDetail(
+      <InvoiceTaxDetail invoice={DRAFT} onClose={() => {}} onSaved={() => {}} onError={() => {}} onSent={onSent} />,
+    );
+    await user.click(screen.getByRole('button', { name: /send whatsapp/i }));
+    expect(api.post).toHaveBeenCalledWith('/invoices/12/send', { channels: ['whatsapp'] });
     expect(onSent).toHaveBeenCalled();
   });
 
@@ -124,11 +136,13 @@ describe('InvoiceTaxDetail (requirement 11.2)', () => {
       <InvoiceTaxDetail invoice={{ ...DRAFT, status: 'sent' }} onClose={() => {}} onSaved={() => {}} onError={() => {}} />,
     );
     expect(screen.getByRole('button', { name: /send email/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /send whatsapp/i })).toBeInTheDocument();
     unmount();
     renderDetail(
       <InvoiceTaxDetail invoice={{ ...DRAFT, status: 'paid' }} onClose={() => {}} onSaved={() => {}} onError={() => {}} />,
     );
     expect(screen.queryByRole('button', { name: /send email/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /send whatsapp/i })).toBeNull();
     expect(screen.getByRole('button', { name: /download pdf/i })).toBeInTheDocument();
   });
 

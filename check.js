@@ -132,8 +132,8 @@ async function main() {
         const data = await res.json();
         if (res.ok) {
           const byName = Object.fromEntries((data.data || []).map((t) => [t.name, t.status]));
-          for (const [envKey, label] of [['WHATSAPP_TEMPLATE_QUOTE', 'quote'], ['WHATSAPP_TEMPLATE_FOLLOWUP', 'follow-up']]) {
-            const name = process.env[envKey];
+          for (const [envKey, label] of [['WHATSAPP_TEMPLATE_QUOTE', 'quote'], ['WHATSAPP_TEMPLATE_FOLLOWUP', 'follow-up'], ['WHATSAPP_TEMPLATE_INVOICE', 'invoice']]) {
+            const name = process.env[envKey] || { WHATSAPP_TEMPLATE_QUOTE: 'quote_sent', WHATSAPP_TEMPLATE_FOLLOWUP: 'quote_followup', WHATSAPP_TEMPLATE_INVOICE: 'invoice_sent' }[envKey];
             const st = byName[name];
             if (st === 'APPROVED') line(OK, `Template "${name}"`, `approved — ${label} messages can be sent`);
             else if (!st) fail(`Template "${name}"`, 'Not found in this WhatsApp account.', `Create it in WhatsApp Manager → Message Templates (see INTEGRATIONS.md §3 for the wording)`);

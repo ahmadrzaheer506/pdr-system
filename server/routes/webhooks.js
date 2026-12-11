@@ -1,22 +1,23 @@
 const express = require('express');
 const { logIntegrationEvent, Lead } = require('../models');
 const { ingestInbound } = require('../services/messenger');
-const { ingestWhatsAppMessage, ingestChannelMessage, attachInboundMedia } = require('../services/whatsappInbox');
+const { ingestWhatsAppMessage, ingestChannelMessage, attachInboundMedia, applyWhatsAppEdit, applyWhatsAppReaction } = require('../services/whatsappInbox');
 const { applyWhatsAppMessageStatuses } = require('../services/whatsappDelivery');
+const {
+  inboundWhatsAppBody,
+  isWhatsAppEditEvent,
+  parseWhatsAppEdit,
+  isWhatsAppReactionEvent,
+  parseWhatsAppReaction,
+  isWhatsAppSkipEvent,
+} = require('../whatsappInbound');
 const email = require('../integrations/email');
 const meta = require('../integrations/meta');
 const whatsapp = require('../integrations/whatsapp');
 const websiteEnquiry = require('../services/websiteEnquiry');
-
-const WA_BODY_LABEL = Object.freeze({
-  image: 'Photo',
-  sticker: 'Sticker',
-  video: 'Video',
-  audio: 'Voice note',
-  document: 'Document',
-  location: 'Location',
-  contacts: 'Contact card',
-});
+const whatsappConsent = require('../services/whatsappConsent');
+const { handleAccountChange } = require('../services/whatsappAccountEvents');
+const { logActivity } = require('../services/pipeline');
 
 const router = express.Router();
 
@@ -49,24 +50,6 @@ function requireMetaSignature(req, res, next) {
   next();
 }
 
-function inboundWhatsAppBody(msg) {
-  if (!msg) return '';
-  if (msg.type === 'edit') return msg.edit?.message?.text?.body || msg.text?.body || '[edit message]';
-  if (msg.type === 'text') return (msg.text && msg.text.body) || '';
-  if (msg.type === 'button') return (msg.button && msg.button.text) || '';
-  if (msg.type === 'interactive') {
-    return msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || '[interactive reply]';
-  }
-  const caption = msg.image?.caption || msg.document?.caption || msg.video?.caption || msg.caption;
-  if (caption) return String(caption);
-  if (msg.type === 'document' && msg.document?.filename) return String(msg.document.filename);
-  if (msg.type === 'location' && msg.location) {
-    const loc = msg.location;
-    return [loc.name, loc.address].filter(Boolean).join(', ') || 'Location';
-  }
-  return WA_BODY_LABEL[msg.type] || `[${msg.type || 'whatsapp'} message]`;
-}
-
 /**
  * Lead Ad ingest fields. Graph field_data wins when present; otherwise the
  * webhook value is used so a leadgen POST still creates a customer + NEW lead
@@ -87,6 +70,86 @@ function leadAdIntake(value = {}, graphFields = null) {
   };
 }
 
+/**
+ * The words a customer typed or tapped, for STOP / START detection. A typed
+ * message and a tapped quick-reply button ("Stop") both count; captions on
+ * photos, lists and everything else do not.
+ * @param {object} msg WhatsApp webhook message
+ * @returns {string|null}
+ */
+function consentKeywordText(msg) {
+  const type = msg.type || 'text';
+  let words = null;
+  if (type === 'text') words = msg.text && msg.text.body;
+  else if (type === 'button') words = msg.button && msg.button.text;
+  else if (type === 'interactive') words = msg.interactive && msg.interactive.button_reply && msg.interactive.button_reply.title;
+  return typeof words === 'string' && words.trim() ? words : null;
+}
+
+/**
+ * A customer who replies STOP must not be messaged again; START lifts it.
+ * Runs after the message is stored so the office still sees it in Messages.
+ * Never throws: a consent problem must not lose the inbound message.
+ * @param {object} msg WhatsApp webhook message
+ * @param {string|null} formattedPhone sender in +44... form
+ * @param {{ customerId?: number|null }|null} result ingest result
+ */
+async function applyConsentKeyword(msg, formattedPhone, result) {
+  if (!msg || !formattedPhone) return;
+  const words = consentKeywordText(msg);
+  if (!words) return;
+  try {
+    const outcome = await whatsappConsent.applyInboundKeyword({
+      phone: formattedPhone,
+      body: words,
+    });
+    if (!outcome.intent || !outcome.changed) return;
+    const optedOut = outcome.intent === 'opt_out';
+    console.info('[whatsapp]', { event: optedOut ? 'consent_opted_out' : 'consent_opted_in', phone: msg.from });
+    await logEvent('whatsapp', optedOut ? 'consent.opted_out' : 'consent.opted_in', {
+      phone: msg.from,
+      wa_id: msg.id || null,
+    });
+    if (result && result.customerId) {
+      await logActivity(
+        result.customerId,
+        null,
+        optedOut ? 'whatsapp_opted_out' : 'whatsapp_opted_in',
+        optedOut
+          ? 'Customer replied STOP on WhatsApp - quotes, invoices and follow-ups will no longer be sent by WhatsApp'
+          : 'Customer replied START on WhatsApp - WhatsApp messages are allowed again',
+      );
+    }
+  } catch (err) {
+    console.error('[whatsapp]', { event: 'consent_keyword_failed', error: String(err.message) });
+  }
+}
+
+/**
+ * Account, template and phone-number events share the WhatsApp webhook URL
+ * but carry no `messages` / `statuses`. Anything with a message payload keeps
+ * going through the message path exactly as before.
+ */
+function isAccountChange(change, value) {
+  if (!change || !change.field || change.field === 'messages') return false;
+  return !Array.isArray(value.messages) && !Array.isArray(value.statuses);
+}
+
+/**
+ * A website enquirer who ticked consent and chose WhatsApp as their preferred
+ * contact has agreed to WhatsApp messages. It never overrides an earlier STOP.
+ * @param {{ phone?: string|null, meta?: { contact_pref?: string|null } }} enquiry
+ */
+async function recordWebsiteWhatsAppOptIn(enquiry) {
+  const preference = String((enquiry && enquiry.meta && enquiry.meta.contact_pref) || '');
+  if (!enquiry || !enquiry.phone || !/whats\s*app/i.test(preference)) return;
+  try {
+    await whatsappConsent.recordConsent({ phone: enquiry.phone, status: 'opted_in', source: 'website' });
+  } catch (err) {
+    console.error('[whatsapp]', { event: 'website_opt_in_failed', error: String(err.message) });
+  }
+}
+
 router.get('/whatsapp', verifyHandshake);
 router.get('/facebook', verifyHandshake);
 
@@ -100,6 +163,15 @@ router.post('/whatsapp', metaJson, requireMetaSignature, async (req, res) => {
     for (const entry of req.body?.entry || []) {
       for (const change of entry.changes || []) {
         const value = change.value || {};
+        if (isAccountChange(change, value)) {
+          try {
+            await handleAccountChange(String(change.field), value);
+          } catch (err) {
+            console.error('[whatsapp]', { event: 'account_webhook_error', field: change.field, error: String(err.message) });
+            await logEvent('whatsapp', 'webhook.error', { field: change.field, error: String(err.message) }, 'error');
+          }
+          continue;
+        }
         if (Array.isArray(value.statuses) && value.statuses.length) {
           await applyWhatsAppMessageStatuses(value.statuses);
           await logEvent('whatsapp', 'status_update', value.statuses[0]);
@@ -109,21 +181,85 @@ router.post('/whatsapp', metaJson, requireMetaSignature, async (req, res) => {
         for (const msg of messages) {
           const phone = msg.from;
           const name = contact?.profile?.name || phone;
+          const formattedPhone = phone ? (String(phone).startsWith('+') ? String(phone) : `+${phone}`) : null;
+          if (isWhatsAppSkipEvent(msg)) {
+            console.info('[whatsapp]', { event: 'inbound_skipped', phone, type: msg.type || 'unknown' });
+            await logEvent('whatsapp', 'message.skipped', { phone, type: msg.type || 'unknown', wa_id: msg.id || null });
+            continue;
+          }
+          if (isWhatsAppReactionEvent(msg)) {
+            const reaction = parseWhatsAppReaction(msg);
+            console.info('[whatsapp]', {
+              event: 'inbound_reaction',
+              phone,
+              originalWaId: reaction.originalWaId,
+              emoji: reaction.emoji || null,
+            });
+            await applyWhatsAppReaction({
+              originalWaId: reaction.originalWaId,
+              emoji: reaction.emoji,
+              eventId: reaction.eventId,
+              from: 'in',
+            });
+            await logEvent('whatsapp', 'message.reacted', {
+              phone,
+              original_wa_id: reaction.originalWaId,
+              emoji: reaction.emoji || null,
+              wa_id: reaction.eventId,
+            });
+            continue;
+          }
+          if (isWhatsAppEditEvent(msg)) {
+            const edit = parseWhatsAppEdit(msg);
+            console.info('[whatsapp]', {
+              event: 'inbound_edit',
+              phone,
+              originalWaId: edit.originalWaId,
+              hasBody: !!edit.body,
+            });
+            const result = await applyWhatsAppEdit({
+              name,
+              phone: formattedPhone,
+              originalWaId: edit.originalWaId,
+              body: edit.body,
+              inner: edit.inner,
+              eventId: edit.eventId,
+            });
+            if (edit.inner && result && !result.skipped && !result.duplicate) {
+              await attachInboundMedia(edit.inner, result);
+            }
+            await logEvent('whatsapp', 'message.edited', {
+              phone,
+              original_wa_id: edit.originalWaId,
+              wa_id: edit.eventId,
+            });
+            continue;
+          }
           const body = inboundWhatsAppBody(msg);
           const mediaRef = whatsapp.inboundMediaRef(msg);
+          const unsupportedType = msg.unsupported && msg.unsupported.type ? String(msg.unsupported.type) : null;
           const msgMeta = {
             wa_id: msg.id || null,
             type: msg.type || 'text',
             ...(msg.type === 'edit' ? { original_wa_id: msg.edit?.original_message_id || msg.context?.id || null } : {}),
+            ...(unsupportedType ? { unsupported_type: unsupportedType } : {}),
+            ...(msg.errors && msg.errors[0] && msg.errors[0].code ? { error_code: msg.errors[0].code } : {}),
             ...(mediaRef ? { media_id: mediaRef.id } : {}),
           };
           console.info('[whatsapp]', { event: 'inbound_message', phone, type: msg.type || 'text' });
           const result = await ingestWhatsAppMessage({
             name,
-            phone: phone ? (String(phone).startsWith('+') ? String(phone) : `+${phone}`) : null,
+            phone: formattedPhone,
             body,
             meta: msgMeta,
           });
+          if (result && result.duplicate) {
+            /** Meta retries a webhook for up to 7 days; the message is already stored. */
+            console.info('[whatsapp]', { event: 'inbound_duplicate', phone, wa_id: msg.id || null });
+            await logEvent('whatsapp', 'message.duplicate', { phone, wa_id: msg.id || null });
+            continue;
+          }
+          await applyConsentKeyword(msg, formattedPhone, result);
           await attachInboundMedia(msg, result);
           await logEvent('whatsapp', 'message.received', {
             phone,
@@ -235,6 +371,7 @@ router.post('/website', (req, res, next) => {
   }
   try {
     const result = await ingestInbound(parsed.value);
+    await recordWebsiteWhatsAppOptIn(parsed.value);
     const customerNote = String(parsed.value.enquiry_message || parsed.value.body || '').trim();
     if (customerNote) {
       await require('../customerNotes').copyRemark(result.customerId, null, customerNote, {

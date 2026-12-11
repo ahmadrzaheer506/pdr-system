@@ -441,6 +441,7 @@ function AddLeadModal({ open, onClose, onSaved, onError }) {
           email: form.email,
           email_type: form.email_type,
           address: form.address,
+          ...(form.postcode?.trim() ? { postcode: form.postcode.trim() } : {}),
           customer_type: form.customer_type,
           company_name: form.company_name,
           vat_number: form.vat_number,

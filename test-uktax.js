@@ -137,6 +137,25 @@ console.log('\n10. Fixed-amount deposit mixed with percentage');
   eq('still reconciles to total', sum, r.total);
 }
 
+console.log('\n10b. Percent stages win over stale stored amount 0');
+{
+  const r = t.calculate([{ description: 'Roofing works', qty: 1, unit_price: 13546 }], {
+    payment_schedule: [
+      { label: 'Deposit on acceptance', percent: 10, amount: 0 },
+      { label: 'Felt and batten', percent: 20, amount: 0 },
+      { label: 'Tiles installed', percent: 20, amount: 0 },
+      { label: 'Completion', percent: 50, amount: 16255.2 },
+    ],
+  });
+  eq('deposit 10%', r.payment_schedule[0].amount, 1625.52);
+  eq('felt 20%', r.payment_schedule[1].amount, 3251.04);
+  eq('tiles 20%', r.payment_schedule[2].amount, 3251.04);
+  eq('completion 50%', r.payment_schedule[3].amount, 8127.6);
+  const sum = r.payment_schedule.reduce((s, x) => s + x.amount, 0);
+  eq('stages sum to quoted total', sum, r.total);
+  eq('quoted total', r.total, 16255.2);
+}
+
 console.log('\n11. Not VAT registered — no VAT anywhere');
 {
   const r = t.calculate([{ description: 'Job', qty: 1, unit_price: 1000 }], { vat_treatment: 'not_registered' });

@@ -17,6 +17,7 @@ const { listWhere } = require('../taskList');
 const { assignedTaskIds, publicAssignees } = require('../taskAssignees');
 const visitAssignees = require('../appointmentAssignees');
 const { completeVisit } = require('../services/taskEngine');
+const { safeNotify, notifyJobChatMessage } = require('../notifications');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -256,8 +257,25 @@ router.put('/jobs/:id', asyncHandler(async (req, res) => {
   res.json({ ok: true });
 }));
 
-router.post('/jobs/:id/messages', asyncHandler(async (req, res) => {
+router.get('/jobs/:id/messages', asyncHandler(async (req, res) => {
   const jb = await Job.findByPk(req.params.id, { attributes: ['id'] });
+  if (!jb) return res.status(404).json({ error: 'Job not found' });
+  if (req.user.role === ROLES.STAFF) {
+    if (!(await jobDays.userAssignedToJob(jb.id, req.user.id))) return res.status(403).json({ error: 'Not your job' });
+  }
+  const messages = (await JobMessage.findAll({
+    where: { job_id: jb.id },
+    include: [{ model: User, attributes: ['name'] }],
+    order: [['created_at', 'ASC']],
+  })).map((m) => {
+    const o = plain(m);
+    return { id: o.id, body: stripStaffFinancialText(o.body), created_at: o.created_at, user_name: o.User?.name };
+  });
+  res.json({ messages });
+}));
+
+router.post('/jobs/:id/messages', asyncHandler(async (req, res) => {
+  const jb = await Job.findByPk(req.params.id, { attributes: ['id', 'title'] });
   if (!jb) return res.status(404).json({ error: 'Job not found' });
   if (req.user.role === ROLES.STAFF) {
     if (!(await jobDays.userAssignedToJob(jb.id, req.user.id))) return res.status(403).json({ error: 'Not your job' });
@@ -265,6 +283,13 @@ router.post('/jobs/:id/messages', asyncHandler(async (req, res) => {
   const { body } = req.body || {};
   if (!body) return res.status(400).json({ error: 'body required' });
   const created = await JobMessage.create({ job_id: jb.id, user_id: req.user.id, body });
+  await safeNotify(() => notifyJobChatMessage({
+    job: jb,
+    messageId: created.id,
+    body,
+    senderName: req.user.name,
+    excludeId: req.user.id,
+  }));
   res.json({ id: created.id });
 }));
 

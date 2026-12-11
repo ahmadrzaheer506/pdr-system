@@ -55,6 +55,38 @@ function canPromoteToScheduled(stage) {
   return stage === 'WON' || stage === 'UNSCHEDULED';
 }
 
+const AFTER_UNSCHEDULED = Object.freeze(['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'INVOICED', 'PAID']);
+const AFTER_SCHEDULED = Object.freeze(['IN_PROGRESS', 'COMPLETED', 'INVOICED', 'PAID']);
+
+/**
+ * A new job with no dates belongs in Unscheduled. A dated job belongs in
+ * Scheduled. Do not pull a lead backwards from a later job stage.
+ */
+async function syncStageForCreatedJob(job, userId) {
+  if (!job || !job.customer_id) return null;
+  const dated = job.status === 'SCHEDULED' || !!job.start_date;
+  const toStage = dated ? 'SCHEDULED' : 'UNSCHEDULED';
+  let lead = null;
+  try {
+    lead = await resolveLeadForCustomer(job.customer_id, job.lead_id);
+  } catch (err) {
+    if (err.status !== 400 && err.status !== 404) throw err;
+    lead = await resolveLeadForCustomer(job.customer_id, null);
+  }
+  const from = lead ? lead.stage : null;
+  if (from === toStage) return from;
+  if (toStage === 'UNSCHEDULED' && AFTER_UNSCHEDULED.includes(from)) return from;
+  if (toStage === 'SCHEDULED' && AFTER_SCHEDULED.includes(from)) return from;
+  const title = job.title || 'Job';
+  const note = dated
+    ? `Job "${title}" created and scheduled`
+    : `Job "${title}" created - unscheduled`;
+  await setStage(job.customer_id, toStage, userId, note, {
+    leadId: (lead && lead.id) || job.lead_id || null,
+  });
+  return toStage;
+}
+
 const ACTIVE_PIPELINE_STAGES = ['ENQUIRY', 'SITE_VISIT_BOOKED', 'QUOTE_PENDING', 'QUOTED', 'FOLLOW_UP'];
 
 /**
@@ -191,6 +223,7 @@ module.exports = {
   ACTIVE_PIPELINE_STAGES,
   CONVERTED_PIPELINE_STAGES,
   canPromoteToScheduled,
+  syncStageForCreatedJob,
   sumPipelineBoardTotals,
   setStage,
   logActivity,

@@ -14,6 +14,7 @@ jest.mock('../services/pipeline', () => ({
   logActivity: jest.fn(),
   resolveLeadForCustomer: jest.fn(async () => null),
   canPromoteToScheduled: (stage) => stage === 'WON' || stage === 'UNSCHEDULED',
+  syncStageForCreatedJob: jest.fn(),
 }));
 jest.mock('../services/schedulerEngine', () => ({ buildContext: jest.fn(), validateProposal: jest.fn(), proposalConflicts: jest.fn(() => []) }));
 jest.mock('../integrations/ai', () => ({
@@ -53,7 +54,7 @@ jest.mock('../models', () => ({
   },
   JobFile: { findAll: jest.fn().mockResolvedValue([]), findOne: jest.fn(), create: jest.fn() },
   JobVariation: { findAll: jest.fn().mockResolvedValue([]), findOne: jest.fn(), create: jest.fn(), max: jest.fn() },
-  Notification: { bulkCreate: jest.fn().mockResolvedValue([]) },
+  Notification: { bulkCreate: jest.fn().mockResolvedValue([]), update: jest.fn().mockResolvedValue([0]) },
   Invoice: { findOne: jest.fn().mockResolvedValue(null) },
   AiProposal: {},
   Skill: {
@@ -172,6 +173,68 @@ describe('PUT /api/jobs/:id/status (requirement 7.2)', () => {
   });
 });
 
+describe('POST /api/jobs', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  test('moves the lead to Unscheduled when a pending job is created', async () => {
+    const contacts = require('../customerContacts');
+    const { Customer } = require('../models');
+    const { resolveLeadForCustomer, syncStageForCreatedJob, logActivity } = require('../services/pipeline');
+    Customer.findByPk.mockResolvedValue({ id: 9, name: 'Dave' });
+    resolveLeadForCustomer.mockResolvedValue({ id: 2, stage: 'WON' });
+    contacts.resolveCustomerContactSelection.mockResolvedValue({
+      site_id: null, phone_id: null, email_id: null, site: null, error: null,
+    });
+    Job.create.mockResolvedValue({ id: 4, lead_id: 2 });
+
+    const res = await request(app).post('/api/jobs').send({ customer_id: 9, title: 'Re-roof' });
+    expect(res.status).toBe(200);
+    expect(res.body.id).toBe(4);
+    expect(Job.create.mock.calls[0][0].status).toBe('PENDING');
+    expect(syncStageForCreatedJob).toHaveBeenCalledWith(expect.objectContaining({
+      customer_id: 9,
+      lead_id: 2,
+      title: 'Re-roof',
+      status: 'PENDING',
+    }), 1);
+    expect(logActivity).toHaveBeenCalledWith(9, 1, 'job_created', expect.stringMatching(/Re-roof/), 'job', 4);
+  });
+});
+
+describe('GET /api/jobs/:id/messages', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  test('returns Job Chat without the rest of the job card', async () => {
+    const { JobMessage } = require('../models');
+    Job.findByPk.mockResolvedValue({ id: 4 });
+    JobMessage.findAll.mockResolvedValue([
+      { toJSON: () => ({ id: 11, body: 'On site', User: { name: 'Jamie', color: '#16a34a' } }) },
+    ]);
+    const res = await request(app).get('/api/jobs/4/messages');
+    expect(res.status).toBe(200);
+    expect(res.body.messages).toEqual([
+      expect.objectContaining({ id: 11, body: 'On site', user_name: 'Jamie' }),
+    ]);
+    expect(res.body.job).toBeUndefined();
+    const { Notification } = require('../models');
+    expect(Notification.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/jobs/:id/messages', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  test('stores a Job Chat message without failing when nobody is opted in', async () => {
+    const { JobMessage } = require('../models');
+    Job.findByPk.mockResolvedValue({ id: 4, title: 'Re-roof' });
+    JobMessage.create.mockResolvedValue({ id: 91 });
+    const res = await request(app).post('/api/jobs/4/messages').send({ body: 'On site now' });
+    expect(res.status).toBe(200);
+    expect(res.body.id).toBe(91);
+    expect(JobMessage.create).toHaveBeenCalledWith({ job_id: 4, user_id: 1, body: 'On site now' });
+  });
+});
+
 describe('POST /api/jobs/:id/unschedule', () => {
   beforeEach(() => jest.clearAllMocks());
 
@@ -191,6 +254,8 @@ describe('POST /api/jobs/:id/unschedule', () => {
     JobDayAssignment.findAll.mockResolvedValue([{ work_date: '2026-10-08', user_id: 3 }]);
     JobDayAssignment.destroy.mockResolvedValue(1);
     Customer.findByPk.mockResolvedValue({ stage: 'SCHEDULED' });
+    const { resolveLeadForCustomer } = require('../services/pipeline');
+    resolveLeadForCustomer.mockResolvedValue({ id: 2, stage: 'SCHEDULED' });
 
     const res = await request(app).post('/api/jobs/4/unschedule').send();
     expect(res.status).toBe(200);
