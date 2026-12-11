@@ -12,7 +12,7 @@ export function readCookie(name) {
   return '';
 }
 
-async function request(method, path, body) {
+async function request(method, path, body, options) {
   const headers = {};
   if (body) headers['Content-Type'] = 'application/json';
   if (method !== 'GET' && method !== 'HEAD') {
@@ -24,6 +24,7 @@ async function request(method, path, body) {
     headers: Object.keys(headers).length ? headers : undefined,
     credentials: 'include',
     body: body ? JSON.stringify(body) : undefined,
+    signal: options?.signal,
   });
   let data = null;
   try { data = await res.json(); } catch { /* empty body */ }
@@ -37,10 +38,56 @@ async function request(method, path, body) {
 }
 
 export const api = {
-  get: (path) => request('GET', path),
-  post: (path, body) => request('POST', path, body || {}),
-  put: (path, body) => request('PUT', path, body || {}),
-  del: (path) => request('DELETE', path),
+  get: (path, options) => request('GET', path, undefined, options),
+  post: (path, body, options) => request('POST', path, body || {}, options),
+  put: (path, body, options) => request('PUT', path, body || {}, options),
+  del: (path, options) => request('DELETE', path, undefined, options),
+  /**
+   * POST that answers as JSON lines. onEvent sees each line as it arrives; the promise
+   * resolves with the final "done" event.
+   */
+  stream: async (path, body, options) => {
+    const headers = { 'Content-Type': 'application/json' };
+    const csrf = readCookie('pdr_csrf');
+    if (csrf) headers['X-CSRF-Token'] = csrf;
+    const res = await fetch(`${BASE}${path}`, {
+      method: 'POST',
+      headers,
+      credentials: 'include',
+      body: JSON.stringify(body || {}),
+      signal: options?.signal,
+    });
+    if (!res.ok || !res.body) {
+      let data = null;
+      try { data = await res.json(); } catch { /* empty body */ }
+      const err = new Error((data && data.error) || `Request failed (${res.status})`);
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let done = null;
+    const take = (line) => {
+      if (!line.trim()) return;
+      let event;
+      try { event = JSON.parse(line); } catch { return; }
+      if (event.type === 'done') done = event;
+      options?.onEvent?.(event);
+    };
+    for (;;) {
+      const { value, done: finished } = await reader.read();
+      if (finished) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      lines.forEach(take);
+    }
+    take(buffer);
+    if (!done) throw new Error('The connection closed before the answer finished. Press retry.');
+    return done;
+  },
   /**
    * Multipart upload (customer attachments). Does not set Content-Type so the
    * browser can attach the multipart boundary; still sends the CSRF header.

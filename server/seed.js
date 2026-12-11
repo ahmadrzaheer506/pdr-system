@@ -842,6 +842,124 @@ async function main() {
   }
 
   {
+    const helenMsg = 'Several cracked tiles on the front elevation after the last storm. Water is coming into the landing.';
+    const helenBody = [
+      'Job: Roof Repairs',
+      'Property type: House',
+      'Roof type: Pitched, tiled',
+      'Urgency: Emergency',
+      'Address: 12 High Street, Stockport',
+      'Postcode: SK3 8AB',
+      '',
+      'Details:',
+      helenMsg,
+      '',
+      'Preferred contact: Call',
+      'Best time: Morning',
+      'Heard about us: Google',
+    ].join('\n');
+    const helen = await addCustomer({
+      name: 'Helen Cartwright',
+      phone: '0161 496 0101',
+      email: 'helen.cartwright@example.co.uk',
+      address: '12 High Street, Stockport',
+      postcode: 'SK3 8AB',
+      stage: 'ENQUIRY',
+      source: 'website',
+      createdAt: at(0, 9, 5),
+      ownerId: null,
+      subject: 'Website enquiry - Roof Repairs',
+      message: helenBody,
+      nextAction: 'Review & respond',
+      meta: {
+        channel: 'website',
+        external_ref: 'ENQ-SEED-HELEN',
+        service: 'Roof Repairs',
+        property_type: 'House',
+        roof_type: 'Pitched, tiled',
+        urgency: 'Emergency',
+        heard_from: 'Google',
+        contact_pref: 'Call',
+        best_time: 'Morning',
+        page: '/contact/',
+        enquiry_message: helenMsg,
+        consent: true,
+        photo_count: 2,
+        photo_file_ids: [],
+      },
+    });
+    await addMessage(helen.id, 'in', 'website', helenMsg, 'received', at(0, 9, 5));
+    await addActivity(helen.id, null, 'customer_created', 'New customer created from website enquiry', at(0, 9, 5));
+    await Notification.create({
+      user_id: lisa,
+      kind: 'new_enquiry',
+      message: enquiryNotifyMessage('Helen Cartwright', 'website', helenMsg),
+      entity_type: 'lead',
+      entity_id: await latestLeadId(helen.id),
+      created_at: at(0, 9, 5),
+    });
+  }
+
+  {
+    const tomMsg = 'Looking for a price to strip and re-roof a 1930s semi, about 90 square metres, no leak at the moment.';
+    const tomBody = [
+      'Job: New Roof',
+      'Property type: House',
+      'Roof type: Pitched, slate',
+      'Urgency: Quote only',
+      'Address: 44 Beech Road, Stockport',
+      'Postcode: SK2 6HJ',
+      '',
+      'Details:',
+      tomMsg,
+      '',
+      'Preferred contact: Email',
+      'Best time: Any time',
+      'Heard about us: Recommendation',
+    ].join('\n');
+    const tom = await addCustomer({
+      name: 'Tom Bradley',
+      phone: '07700 900201',
+      email: 'tom.bradley@example.co.uk',
+      address: '44 Beech Road, Stockport',
+      postcode: 'SK2 6HJ',
+      stage: 'ENQUIRY',
+      source: 'website',
+      createdAt: at(-1, 14, 20),
+      ownerId: lisa,
+      subject: 'Website enquiry - New Roof',
+      message: tomBody,
+      nextAction: 'Review & respond',
+      meta: {
+        channel: 'website',
+        external_ref: 'ENQ-SEED-TOM',
+        service: 'New Roof',
+        property_type: 'House',
+        roof_type: 'Pitched, slate',
+        urgency: 'Quote only',
+        heard_from: 'Recommendation',
+        contact_pref: 'Email',
+        best_time: 'Any time',
+        page: '/services/new-roof/',
+        enquiry_message: tomMsg,
+        consent: true,
+        photo_count: 0,
+        photo_file_ids: [],
+      },
+    });
+    await addMessage(tom.id, 'in', 'website', tomMsg, 'received', at(-1, 14, 20));
+    await addActivity(tom.id, null, 'customer_created', 'New customer created from website enquiry', at(-1, 14, 20));
+    await Notification.create({
+      user_id: paul,
+      kind: 'new_enquiry',
+      message: enquiryNotifyMessage('Tom Bradley', 'website', tomMsg),
+      entity_type: 'lead',
+      entity_id: await latestLeadId(tom.id),
+      created_at: at(-1, 14, 20),
+    });
+  }
+
+  {
     const customer = await addCustomer({
       name: 'Sandra Cole', phone: '+447922334455', email: 'sandra.cole@example.co.uk',
       address: '22 Birch Close, Caversham', postcode: 'RG4 8LP', stage: 'SITE_VISIT_BOOKED',

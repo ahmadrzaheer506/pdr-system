@@ -34,6 +34,8 @@ const SETTINGS_WRITE_KEYS = new Set([
   'timesheets',
   'templates',
   'checklist_templates',
+  'ai_enquiry_automation',
+  'ai_sender_blocklist',
 ]);
 
 /** CIS verification status on a user (requirement 1.8). Aligns with ukTax CIS_RATES plus `none`. */
@@ -166,6 +168,17 @@ router.put('/', requireAdmin, asyncHandler(async (req, res) => {
     body.holiday_allowance_days = parsed.value;
   }
   delete body.branding;
+  if (body.ai_enquiry_automation !== undefined) {
+    const mode = String(body.ai_enquiry_automation);
+    if (!['off', 'shadow', 'on'].includes(mode)) {
+      return res.status(400).json({ error: 'ai_enquiry_automation must be off, shadow or on' });
+    }
+    body.ai_enquiry_automation = mode;
+  }
+  if (body.ai_sender_blocklist !== undefined) {
+    if (!Array.isArray(body.ai_sender_blocklist)) return res.status(400).json({ error: 'ai_sender_blocklist must be a list' });
+    body.ai_sender_blocklist = body.ai_sender_blocklist.map((item) => String(item).trim()).filter(Boolean).slice(0, 200);
+  }
   for (const [key, value] of Object.entries(body)) {
     if (!SETTINGS_WRITE_KEYS.has(key)) continue;
     await setSetting(key, value);

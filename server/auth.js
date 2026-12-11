@@ -127,6 +127,8 @@ function enforceCsrf(req, res, next) {
   const path = (req.originalUrl || req.url || '').split('?')[0];
   if (req.method === 'POST' && /\/api\/auth\/(login|forgot-password|reset-password)\/?$/.test(path)) return next();
   if (path.startsWith('/api/webhooks')) return next();
+  if (path.startsWith('/api/assistant')) return next();
+  if (path.startsWith('/api/ai') && req.get('X-Assistant-Secret')) return next();
 
   const cookieJwt = req.cookies && req.cookies[SESSION_COOKIE];
   if (!cookieJwt) return next();

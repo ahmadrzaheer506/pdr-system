@@ -51,6 +51,7 @@ function requireMetaSignature(req, res, next) {
 
 function inboundWhatsAppBody(msg) {
   if (!msg) return '';
+  if (msg.type === 'edit') return msg.edit?.message?.text?.body || msg.text?.body || '[edit message]';
   if (msg.type === 'text') return (msg.text && msg.text.body) || '';
   if (msg.type === 'button') return (msg.button && msg.button.text) || '';
   if (msg.type === 'interactive') {
@@ -113,6 +114,7 @@ router.post('/whatsapp', metaJson, requireMetaSignature, async (req, res) => {
           const msgMeta = {
             wa_id: msg.id || null,
             type: msg.type || 'text',
+            ...(msg.type === 'edit' ? { original_wa_id: msg.edit?.original_message_id || msg.context?.id || null } : {}),
             ...(mediaRef ? { media_id: mediaRef.id } : {}),
           };
           console.info('[whatsapp]', { event: 'inbound_message', phone, type: msg.type || 'text' });
@@ -262,6 +264,25 @@ router.post('/website', (req, res, next) => {
       matched: result.matched,
       photos: photo_ids.length,
     });
+    try {
+      const { getSetting } = require('../db');
+      await require('../services/assistantClient').analyzeEnquiry({
+        lead_id: result.leadId,
+        channel: 'website',
+        mode: (await getSetting('ai_enquiry_automation')) || 'shadow',
+        name: parsed.value.name,
+        phone: parsed.value.phone,
+        email: parsed.value.email,
+        address: parsed.value.address,
+        postcode: parsed.value.postcode,
+        message: parsed.value.body,
+        service: parsed.value.meta && parsed.value.meta.service,
+        urgency: parsed.value.meta && parsed.value.meta.urgency,
+        photo_count: photo_ids.length,
+      });
+    } catch {
+      /* the lead is already saved; analysis can be retried */
+    }
     res.status(200).json({
       ok: true,
       matched: result.matched,

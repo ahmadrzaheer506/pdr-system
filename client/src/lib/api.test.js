@@ -78,3 +78,28 @@ describe('readCookie / CSRF header (requirement 1.3)', () => {
     }));
   });
 });
+
+describe('api.stream', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const streamOf = (chunks) => ({
+    ok: true,
+    body: { getReader: () => { let i = 0; return { read: async () => (i < chunks.length ? { value: new TextEncoder().encode(chunks[i++]), done: false } : { done: true }) }; } },
+  });
+
+  it('hands over each line as it arrives, even when a line is split, and returns the done event', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => streamOf(['{"type":"step","text":"Thi', 'nking"}\n{"type":"delta","text":"62"}\n{"type":"done","reply":"62"}\n'])));
+    const seen = [];
+    const done = await api.stream('/ai/test-console/chat-stream', { message: 'hi' }, { onEvent: (e) => seen.push(e.type) });
+    expect(seen).toEqual(['step', 'delta', 'done']);
+    expect(done.reply).toBe('62');
+  });
+
+  it('fails clearly when the stream ends without an answer or the server refuses', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => streamOf(['{"type":"step","text":"x"}\n'])));
+    await expect(api.stream('/x', {})).rejects.toThrow(/closed before the answer/);
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404, json: async () => ({ error: 'that chat was not found' }) })));
+    await expect(api.stream('/x', {})).rejects.toMatchObject({ status: 404, message: 'that chat was not found' });
+  });
+});
+

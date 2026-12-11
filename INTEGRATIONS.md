@@ -134,7 +134,7 @@ If wanted: a **Twilio** account (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWI
 
 **Powers:** “Tell us about the job” on the marketing site creates an inbox lead.
 
-Set `WEBSITE_ENQUIRY_SECRET` and POST to `{APP_URL}/api/webhooks/website` with header `X-Enquiry-Secret`. CRM source is always `website`; the form’s Google/Facebook/etc. value is stored as `heard_from`. Consent, a name, and a phone or email are required.
+Set `WEBSITE_ENQUIRY_SECRET` and POST to `{APP_URL}/api/webhooks/website` with header `X-Webhook-Secret` (preferred; `X-Enquiry-Secret` still works). CRM source is always `website`; the form’s Google/Facebook/etc. value is stored as `heard_from`. Consent, a name, and a phone or email are required. The public site forwards the form as `multipart/form-data` including photo files.
 
 **Photos:** do **not** send URLs or landing-page filenames. The CRM stores files on the customer record (JPEG, PNG or WebP, up to 4 files, 8MB each). Preferred: `multipart/form-data` with JSON field `enquiry` plus file field `photos`. Alternative: JSON body with `photos: [{ filename, mime, data }]` where `data` is base64 (or a `data:image/jpeg;base64,…` string). String URLs are ignored. HEIC is not stored — convert to JPEG/PNG first.
 

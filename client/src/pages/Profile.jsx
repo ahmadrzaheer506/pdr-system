@@ -97,6 +97,48 @@ function GoogleCalendarCard({ show }) {
   );
 }
 
+function AssistantCard({ show, refresh }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const disconnect = async () => {
+    setBusy(true);
+    try {
+      await api.post('/auth/disconnect-assistant');
+      show('ChatGPT disconnected. Sign in again to use the CRM.');
+      setOpen(false);
+      await refresh();
+    } catch (err) {
+      show(err.message || 'Could not disconnect ChatGPT', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+      <h2 className="font-semibold text-slate-900">ChatGPT</h2>
+      <p className="text-xs text-slate-400 mt-1">
+        Disconnects this CRM login from ChatGPT. You will need to sign in to the CRM again, and sign in again inside ChatGPT before it can read the CRM.
+      </p>
+      <button type="button" className="btn-secondary text-sm mt-4" disabled={busy} onClick={() => setOpen(true)}>
+        Disconnect ChatGPT
+      </button>
+      <ConfirmModal
+        open={open}
+        title="Disconnect ChatGPT?"
+        message="This signs you out of the CRM as well. ChatGPT will stop being able to read the CRM until you sign in there again."
+        confirmLabel="Yes, disconnect"
+        busyLabel="Disconnecting…"
+        danger
+        busy={busy}
+        onConfirm={disconnect}
+        onCancel={() => setOpen(false)}
+      />
+    </section>
+  );
+}
+
 /**
  * Signed-in profile: name, photo, locked email, and password change.
  * Staff also manage notification preferences here (office has Settings).
@@ -168,7 +210,7 @@ export default function Profile() {
     <div className="mx-auto max-w-3xl space-y-6 pb-10">
       <div>
         <h1 className="text-[1.65rem] font-semibold tracking-tight text-slate-900">Profile</h1>
-        <p className="text-sm text-slate-500 mt-1">Your name, photo, sign-in email, password, and Google Calendar.</p>
+        <p className="text-sm text-slate-500 mt-1">Your name, photo, sign-in email, password, ChatGPT connection, and Google Calendar.</p>
       </div>
 
       <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
@@ -277,6 +319,8 @@ export default function Profile() {
       </section>
 
       {user.role === ROLES.STAFF && <NotificationPrefsForm compact />}
+
+      {user.role !== ROLES.STAFF && <AssistantCard show={show} refresh={refresh} />}
 
       <GoogleCalendarCard show={show} />
 

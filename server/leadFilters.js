@@ -23,6 +23,10 @@ function buildLeadListWhere(query = {}, sequelize, opts = {}) {
     else if (status && status !== 'ALL') and.push({ status });
   }
 
+  if (query.needs_manual_action === '1' || query.needs_manual_action === 'true') {
+    and.push({ needs_manual_action: true });
+  }
+
   if (query.source) {
     const source = String(query.source).trim();
     if (source && source !== 'ALL') and.push({ source });

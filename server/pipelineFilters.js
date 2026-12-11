@@ -130,6 +130,10 @@ function buildPipelineBoardWhere(query = {}, sequelize = null) {
   if (min.value != null) leadAnd.push(literal(`${LEAD_LATEST_QUOTE_SQL} >= ${min.value}`));
   if (max.value != null) leadAnd.push(literal(`COALESCE(${LEAD_LATEST_QUOTE_SQL}, 0) <= ${max.value}`));
 
+  if (query.needs_manual_action === '1' || query.needs_manual_action === 'true') {
+    leadAnd.push({ needs_manual_action: true });
+  }
+
   const text = leadTextSearchOr(query.q, sequelize);
   if (text.error) return text;
   if (text.clause) leadAnd.push(text.clause);

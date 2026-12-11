@@ -7,6 +7,7 @@ import { fmtTimeAgo } from '../lib/api';
 import { leadPath } from '../lib/customerRoutes.js';
 import { leadDisplayName, leadSourceLabel } from '../lib/leads.js';
 import { StatusBadge } from './ui.jsx';
+import ManualActionBadge from './ManualActionBadge.jsx';
 
 const SOURCE_ICON = {
   whatsapp: MessageCircle,
@@ -111,6 +112,7 @@ export default function LeadCard({
               status={['WON', 'LOST', 'UNSCHEDULED'].includes(lead.stage) ? lead.stage : lead.status}
               className="capitalize"
             />
+            <ManualActionBadge lead={lead} />
           </div>
           {lead.next_action ? (
             <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-800 ring-1 ring-amber-100">

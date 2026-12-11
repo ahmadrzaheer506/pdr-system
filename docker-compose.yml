@@ -15,6 +15,16 @@ services:
       timeout: 5s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Host 6379 is not published so a local Redis used for development is unaffected.
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   app:
     build: .
     restart: unless-stopped
@@ -25,8 +35,11 @@ services:
     environment:
       DATA_DIR: /data
       DATABASE_URL: postgres://pdr:pdr@postgres:5432/pdr_crm
+      REDIS_URL: redis://redis:6379/0
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     volumes:
       # generated quote/invoice PDFs and clock-out photos

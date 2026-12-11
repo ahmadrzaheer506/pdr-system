@@ -333,4 +333,39 @@ describe('AiAssistant', () => {
       }));
     });
   });
+
+  it('applies the crew option the office picks', async () => {
+    const user = userEvent.setup();
+    api.post.mockResolvedValueOnce({
+      ...proposal,
+      jobs: [{
+        id: 3,
+        skills: [{ id: 25, name: 'Roof slating', source: 'inferred' }],
+        duration: { label: '1 day' },
+        flags: ['skills inferred'],
+        options: [
+          { label: 'A', date: '2026-10-02', user_ids: [4], names: ['Ryan Cole'] },
+          { label: 'B', date: '2026-10-03', user_ids: [6], names: ['Daley'] },
+        ],
+      }],
+      assignments: [{ job_id: 3, user_ids: [4], start_time: '08:00', end_time: '16:30', work_date: '2026-10-02' }],
+    }).mockResolvedValueOnce({ ok: true });
+    render(
+      <AiAssistant
+        proposeDate="2026-10-02"
+        setProposeDate={vi.fn()}
+        onApproved={vi.fn()}
+        show={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Propose schedule' }));
+    expect(await screen.findByText(/roof slating · inferred/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /option b/i }));
+    await user.click(screen.getByRole('button', { name: /approve & schedule/i }));
+    await waitFor(() => {
+      expect(api.post).toHaveBeenLastCalledWith('/jobs/ai/approve', expect.objectContaining({
+        assignments: [expect.objectContaining({ job_id: 3, user_ids: [6], work_date: '2026-10-03' })],
+      }));
+    });
+  });
 });

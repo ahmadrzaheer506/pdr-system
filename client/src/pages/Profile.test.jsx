@@ -136,6 +136,17 @@ describe('Profile page', () => {
     auth.user = { ...auth.user, role: 'STAFF', name: 'Jamie Fisher' };
     render(<Profile />);
     expect(screen.getByText('Notification preferences')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /disconnect chatgpt/i })).toBeNull();
     expect(await screen.findByRole('button', { name: /^connect$/i })).toBeInTheDocument();
+  });
+
+  it('disconnects ChatGPT for an office user and signs them out of the CRM', async () => {
+    api.post.mockResolvedValue({ ok: true, signed_out: true });
+    const user = userEvent.setup();
+    render(<Profile />);
+    await user.click(screen.getByRole('button', { name: /disconnect chatgpt/i }));
+    await user.click(await screen.findByRole('button', { name: /yes, disconnect/i }));
+    expect(api.post).toHaveBeenCalledWith('/auth/disconnect-assistant');
+    expect(auth.refresh).toHaveBeenCalled();
   });
 });

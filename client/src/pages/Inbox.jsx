@@ -79,6 +79,7 @@ export default function Inbox() {
   const [source, setSource] = useState('ALL');
   const [createdFrom, setCreatedFrom] = useState('');
   const [createdTo, setCreatedTo] = useState('');
+  const [manualOnly, setManualOnly] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   const [data, setData] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -92,11 +93,12 @@ export default function Inbox() {
     if (source !== 'ALL') params.set('source', source);
     if (createdFrom) params.set('created_from', createdFrom);
     if (createdTo) params.set('created_to', createdTo);
+    if (manualOnly) params.set('needs_manual_action', '1');
     return api.get(`/leads?${params.toString()}`).then(setData).catch((err) => {
       show(err.message, 'error');
       setData((current) => current || { leads: [], counts: {} });
     });
-  }, [status, q, source, createdFrom, createdTo, show, reloadToken]);
+  }, [status, q, source, createdFrom, createdTo, manualOnly, show, reloadToken]);
 
   useEffect(() => {
     const t = setTimeout(() => { fetchLeads(); }, 200);
@@ -117,9 +119,10 @@ export default function Inbox() {
     setSource('ALL');
     setCreatedFrom('');
     setCreatedTo('');
+    setManualOnly(false);
   };
 
-  const filtered = Boolean(q.trim() || source !== 'ALL' || createdFrom || createdTo);
+  const filtered = Boolean(q.trim() || source !== 'ALL' || createdFrom || createdTo || manualOnly);
 
   if (!data) return <PageLoading />;
 
@@ -207,6 +210,10 @@ export default function Inbox() {
               placeholder="To"
             />
           </div>
+          <label className="inline-flex items-center gap-2 text-xs text-slate-600">
+            <input type="checkbox" checked={manualOnly} onChange={(event) => setManualOnly(event.target.checked)} />
+            Need Manual Action
+          </label>
           {filtered ? (
             <button type="button" className="text-xs font-medium text-brand-600 hover:text-brand-700" onClick={clearFilters}>
               Clear filters

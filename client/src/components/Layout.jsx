@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard, Inbox, Kanban, Users, Calendar, CalendarDays, FileText, Briefcase, Receipt, CheckSquare,
   MessageSquare, MessageCircle, Settings, X, PlaneTakeoff, Clock, BarChart3,
 } from 'lucide-react';
+import { api } from '../lib/api';
 import BrandLogo from './BrandLogo.jsx';
 import AppHeader from './AppHeader.jsx';
 
@@ -14,6 +15,7 @@ const NAV_SECTIONS = [
       { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
       { to: '/messages', label: 'Messages', icon: MessageCircle },
       { to: '/inbox', label: 'Lead Inbox', icon: Inbox },
+      { to: '/ai-activity', label: 'AI activity', icon: CheckSquare },
     ],
   },
   {
@@ -44,6 +46,25 @@ const NAV_SECTIONS = [
 /** Pinned sidebar from xl (1280px). Phone and tablet use an overlay drawer. */
 export default function Layout({ children }) {
   const [open, setOpen] = useState(false);
+  const [testFlags, setTestFlags] = useState({ chat: false, whatsapp: false });
+
+  useEffect(() => {
+    api.get('/ai/test-console').then((body) => {
+      setTestFlags({ chat: !!body?.chat, whatsapp: !!body?.whatsapp });
+    }).catch(() => setTestFlags({ chat: false, whatsapp: false }));
+  }, []);
+
+  const sections = NAV_SECTIONS.map((section) => {
+    if (section.header !== 'OVERVIEW') return section;
+    const items = [...section.items];
+    const activity = items.findIndex((item) => item.to === '/ai-activity');
+    const extra = [
+      testFlags.chat ? { to: '/ai-test-chat', label: 'AI test chat', icon: MessageSquare } : null,
+      testFlags.whatsapp ? { to: '/ai-test-whatsapp', label: 'WhatsApp test', icon: MessageCircle } : null,
+    ].filter(Boolean);
+    items.splice(activity + 1, 0, ...extra);
+    return { ...section, items };
+  });
 
   React.useEffect(() => {
     if (!open) return undefined;
@@ -62,7 +83,7 @@ export default function Layout({ children }) {
           </button>
         </div>
         <nav className="min-h-0 flex-1 overflow-y-auto py-4 px-3 space-y-6">
-          {NAV_SECTIONS.map((section) => (
+          {sections.map((section) => (
             <div key={section.header}>
               <h3 className="mb-2 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                 {section.header}

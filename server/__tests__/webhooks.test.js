@@ -359,7 +359,7 @@ describe('website enquiry webhook', () => {
     process.env.WEBSITE_ENQUIRY_SECRET = 'landing-secret-value';
     const res = await request(app)
       .post('/website')
-      .set('X-Enquiry-Secret', 'landing-secret-value')
+      .set('X-Webhook-Secret', 'landing-secret-value')
       .send(payload);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
@@ -398,7 +398,7 @@ describe('website enquiry webhook', () => {
     const { Lead } = require('../models');
     const res = await request(app)
       .post('/website')
-      .set('X-Enquiry-Secret', 'landing-secret-value')
+      .set('X-Webhook-Secret', 'landing-secret-value')
       .field('enquiry', JSON.stringify(payload))
       .attach('photos', jpeg, { filename: 'roof.jpg', contentType: 'image/jpeg' });
     expect(res.status).toBe(200);

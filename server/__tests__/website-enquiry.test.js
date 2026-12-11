@@ -3,6 +3,8 @@ const {
   buildBody,
   collectEnquiryPhotos,
   sniffImageMime,
+  secretMatches,
+  secretConfigured,
 } = require('../services/websiteEnquiry');
 
 const JPEG = Buffer.from([
@@ -94,5 +96,35 @@ describe('website enquiry payload', () => {
     expect(collected.files).toHaveLength(1);
     expect(collected.files[0].mimetype).toBe('image/jpeg');
     expect(collected.files[0].originalname).toBe('roof.jpg');
+  });
+});
+
+describe('website enquiry secret', () => {
+  const orig = process.env.WEBSITE_ENQUIRY_SECRET;
+  afterEach(() => {
+    if (orig === undefined) delete process.env.WEBSITE_ENQUIRY_SECRET;
+    else process.env.WEBSITE_ENQUIRY_SECRET = orig;
+  });
+
+  function req(headers = {}, query = {}) {
+    return {
+      get: (name) => headers[String(name).toLowerCase()] || '',
+      query,
+    };
+  }
+
+  test('rejects missing, empty and default secrets', () => {
+    delete process.env.WEBSITE_ENQUIRY_SECRET;
+    expect(secretConfigured()).toBeFalsy();
+    process.env.WEBSITE_ENQUIRY_SECRET = 'change-me';
+    expect(secretConfigured()).toBeFalsy();
+    expect(secretMatches(req({ 'x-webhook-secret': 'change-me' }))).toBe(false);
+  });
+
+  test('accepts X-Webhook-Secret (website Pages Function header)', () => {
+    process.env.WEBSITE_ENQUIRY_SECRET = 'landing-secret-value';
+    expect(secretMatches(req({ 'x-webhook-secret': 'landing-secret-value' }))).toBe(true);
+    expect(secretMatches(req({ 'x-enquiry-secret': 'landing-secret-value' }))).toBe(true);
+    expect(secretMatches(req({ 'x-webhook-secret': 'wrong' }))).toBe(false);
   });
 });

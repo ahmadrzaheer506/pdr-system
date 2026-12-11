@@ -14,6 +14,9 @@ import Dashboard from './pages/Dashboard.jsx';
 import Reports from './pages/Reports.jsx';
 import ReportDetail from './pages/ReportDetail.jsx';
 import Inbox from './pages/Inbox.jsx';
+import AiActivity from './pages/AiActivity.jsx';
+import AiTestChat from './pages/AiTestChat.jsx';
+import AiTestWhatsApp from './pages/AiTestWhatsApp.jsx';
 import WhatsAppInbox from './pages/WhatsAppInbox.jsx';
 import Pipeline from './pages/Pipeline.jsx';
 import CustomerDetail from './pages/CustomerDetail.jsx';
@@ -71,6 +74,9 @@ export default function App() {
       <Route path="/reports" element={<OfficeRoute><Reports /></OfficeRoute>} />
       <Route path="/reports/:type" element={<OfficeRoute><ReportDetail /></OfficeRoute>} />
       <Route path="/inbox" element={<OfficeRoute><Inbox /></OfficeRoute>} />
+      <Route path="/ai-activity" element={<OfficeRoute><AiActivity /></OfficeRoute>} />
+      <Route path="/ai-test-chat" element={<OfficeRoute><AiTestChat /></OfficeRoute>} />
+      <Route path="/ai-test-whatsapp" element={<OfficeRoute><AiTestWhatsApp /></OfficeRoute>} />
       <Route path="/messages" element={<OfficeRoute><WhatsAppInbox /></OfficeRoute>} />
       <Route path="/whatsapp" element={<Navigate to="/messages" replace />} />
       <Route path="/pipeline" element={<OfficeRoute><Pipeline /></OfficeRoute>} />

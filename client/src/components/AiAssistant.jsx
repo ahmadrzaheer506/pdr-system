@@ -31,6 +31,7 @@ export default function AiAssistant({ proposeDate, setProposeDate, onApproved, s
   const [result, setResult] = useState(null);
   const [emptyNotice, setEmptyNotice] = useState(false);
   const [edited, setEdited] = useState({});
+  const [workDates, setWorkDates] = useState({});
   const [conflicts, setConflicts] = useState([]);
   const [hearing, setHearing] = useState(false);
   const [polishing, setPolishing] = useState(false);
@@ -121,6 +122,7 @@ export default function AiAssistant({ proposeDate, setProposeDate, onApproved, s
     setResult(null);
     setEmptyNotice(false);
     setEdited({});
+    setWorkDates({});
     try {
       const r = await api.post('/jobs/ai/propose', { date: proposeDate, transcript });
       if (nothingWaiting(r)) {
@@ -130,8 +132,13 @@ export default function AiAssistant({ proposeDate, setProposeDate, onApproved, s
       }
       setResult(r);
       const initEdit = {};
-      (r.assignments || []).forEach((a) => { initEdit[a.job_id] = a.user_ids; });
+      const initDates = {};
+      (r.assignments || []).forEach((a) => {
+        initEdit[a.job_id] = a.user_ids;
+        if (a.work_date) initDates[a.job_id] = a.work_date;
+      });
       setEdited(initEdit);
+      setWorkDates(initDates);
     } catch (err) { show(err.message, 'error'); }
     finally { setLoading(false); }
   };
@@ -143,9 +150,16 @@ export default function AiAssistant({ proposeDate, setProposeDate, onApproved, s
     });
   };
 
+  const chooseOption = (jobId, option) => {
+    setEdited((prev) => ({ ...prev, [jobId]: option.user_ids }));
+    setWorkDates((prev) => ({ ...prev, [jobId]: option.date }));
+  };
+
   const assignmentsPayload = () => Object.entries(edited).map(([job_id, user_ids]) => {
     const orig = result.assignments.find((a) => String(a.job_id) === String(job_id));
-    return { job_id: Number(job_id), user_ids, start_time: orig?.start_time, end_time: orig?.end_time };
+    const payload = { job_id: Number(job_id), user_ids, start_time: orig?.start_time, end_time: orig?.end_time };
+    if (workDates[job_id]) payload.work_date = workDates[job_id];
+    return payload;
   }).filter((a) => a.user_ids.length);
 
   const writeSchedule = async (confirmConflicts = false) => {
@@ -285,6 +299,9 @@ export default function AiAssistant({ proposeDate, setProposeDate, onApproved, s
 
       {result && (
         <div className="mt-4 space-y-3 rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200/80 sm:p-5">
+          {result.notice ? (
+            <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-amber-100">{result.notice}</p>
+          ) : null}
           <p className="text-sm leading-relaxed text-slate-600">{result.summary}</p>
 
           {result.errors?.length > 0 && (
@@ -312,6 +329,43 @@ export default function AiAssistant({ proposeDate, setProposeDate, onApproved, s
                     <span className="truncate text-xs text-slate-400">{jb?.customer_name}</span>
                   </div>
                   {a.note && <div className="mt-0.5 text-xs text-slate-500">{a.note}</div>}
+                  {(() => {
+                    const detail = (result.jobs || []).find((job) => job.id === a.job_id);
+                    if (!detail) return null;
+                    return (
+                      <div className="mt-2 space-y-2">
+                        <div className="flex flex-wrap gap-1.5 text-[11px] text-slate-500">
+                          <span>{detail.duration?.label || 'duration unknown'}</span>
+                          {(detail.skills || []).map((skill) => (
+                            <span key={skill.id} className="rounded-full bg-slate-100 px-2 py-0.5">
+                              {skill.name}{skill.source === 'inferred' ? ' · inferred' : ''}
+                            </span>
+                          ))}
+                          {(detail.flags || []).filter((flag) => flag !== 'skills inferred').map((flag) => (
+                            <span key={flag} className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-800">{flag}</span>
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(detail.options || []).map((option) => {
+                            const selected = (edited[a.job_id] || []).join(',') === option.user_ids.join(',')
+                              && workDates[a.job_id] === option.date;
+                            return (
+                              <button
+                                key={option.label}
+                                type="button"
+                                onClick={() => chooseOption(a.job_id, option)}
+                                className={`rounded-full px-2.5 py-1 text-xs font-medium ring-1 ${
+                                  selected ? 'bg-indigo-50 text-indigo-700 ring-indigo-100' : 'bg-white text-slate-600 ring-slate-200'
+                                }`}
+                              >
+                                Option {option.label}: {(option.names || []).map((name) => name.split(' ')[0]).join(', ')} · {option.date}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   <div className="mt-2.5 flex flex-wrap gap-1.5">
                     {result.context.staff.map((s) => {
                       const on = (edited[a.job_id] || []).includes(s.id);

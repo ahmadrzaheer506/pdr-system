@@ -11,6 +11,7 @@ import JobModal from '../components/JobModal.jsx';
 import { gateFromError, runStageGateAction } from '../lib/stageGate';
 import { ROLES } from '../lib/roles';
 import { stallLevel, sumPipelineTotals } from '../lib/pipelineBoard.js';
+import ManualActionBadge from '../components/ManualActionBadge.jsx';
 import { leadPath } from '../lib/customerRoutes.js';
 import { leadDisplayName } from '../lib/leads.js';
 import SelectMenu from '../components/SelectMenu.jsx';
@@ -268,6 +269,7 @@ function PipelineFilters({ params, setParams, owners, customers }) {
     !!urlMin,
     !!urlMax,
     !!urlQ.trim(),
+    params.get('needs_manual_action') === '1',
   ].filter(Boolean).length;
   const filtered = filterCount > 0;
 
@@ -305,6 +307,14 @@ function PipelineFilters({ params, setParams, owners, customers }) {
       </div>
       {open ? (
         <div id="pipeline-filters" className="space-y-3 border-t border-slate-100 px-3 py-3">
+          <label className="inline-flex items-center gap-2 text-xs text-slate-600">
+            <input
+              type="checkbox"
+              checked={params.get('needs_manual_action') === '1'}
+              onChange={(event) => setScalar('needs_manual_action', event.target.checked ? '1' : '')}
+            />
+            Need Manual Action
+          </label>
           <div className="flex items-end gap-2 flex-wrap">
             <label className="text-xs text-slate-500 flex flex-col gap-1 min-w-[220px] w-72 max-w-full">
               Search
@@ -495,6 +505,7 @@ function PipelineCard({ customer, accent, onDragStart, onDragOverCard, onDropOnC
                 {customer.open_tasks} task{customer.open_tasks > 1 ? 's' : ''}
               </span>
             )}
+            <ManualActionBadge lead={customer} />
             {stall ? (
               <span className={`badge !text-[10px] !px-1.5 ${stall === 'red' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>
                 Stalled

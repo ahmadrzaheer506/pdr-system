@@ -22,6 +22,7 @@ router.use(requireAuth, requireOffice);
 const ukTax = require('../services/ukTax');
 const catalogue = require('../catalogue');
 const { normaliseExtras, pickAcceptedExtras, jobValueFromQuote } = require('../quoteExtras');
+const { createDraftQuote } = require('../services/quoteCreate');
 
 function buildTotals(items, opts, customer) {
   return ukTax.documentTotals(items, opts, customer, opts.uk || {});
@@ -187,88 +188,8 @@ router.get('/', asyncHandler(async (req, res) => {
 }));
 
 router.post('/', asyncHandler(async (req, res) => {
-  const b = req.body || {};
-  const { customer_id, title, items = [], notes, valid_until } = b;
-  if (!customer_id || !title) return res.status(400).json({ error: 'customer_id and title required' });
-
-  const customer = await Customer.findByPk(customer_id);
-  if (!customer) return res.status(404).json({ error: 'Customer not found' });
-  let lead = null;
-  try {
-    lead = await resolveLeadForCustomer(customer_id, b.lead_id);
-  } catch (err) {
-    return res.status(err.status || 400).json({ error: err.message });
-  }
-  const picked = await contacts.resolveCustomerContactSelection(customer_id, b);
-  if (picked.error) return res.status(400).json({ error: picked.error });
-
-  const defaults = (await getSetting('quote_defaults')) || {};
-  const uk = (await getSetting('uk')) || {};
-  const { calc, cols } = buildTotals(items, {
-    uk,
-    vat_treatment: b.vat_treatment,
-    cis_applies: b.cis_applies,
-    cis_rate: b.cis_rate,
-    retention_percent: b.retention_percent,
-    payment_schedule: b.payment_schedule || defaults.payment_schedule || [],
-    provisional_sums: b.provisional_sums || [],
-    provisional_sums_in_total: b.provisional_sums_in_total,
-    optional_extras: b.optional_extras || [],
-  }, customer);
-
-  const ref = await nextRef('quote');
-  const validUntil = valid_until || new Date(Date.now() + (await getSetting('quote_validity_days')) * 86400000).toISOString().slice(0, 10);
-
-  const created = await Quote.create({
-    customer_id, lead_id: lead?.id || null, ref, title, items,
-    subtotal: cols.subtotal,
-    vat_rate: await getSetting('vat_rate'),
-    vat_amount: cols.vat_amount,
-    total: cols.total,
-    valid_until: validUntil,
-    notes: notes || null,
-    created_by: req.user.id,
-    vat_treatment: cols.vat_treatment,
-    labour_total: cols.labour_total,
-    materials_total: cols.materials_total,
-    vat_breakdown: cols.vat_breakdown,
-    cis_applies: cols.cis_applies,
-    cis_rate: cols.cis_rate,
-    cis_deduction: cols.cis_deduction,
-    retention_percent: cols.retention_percent,
-    retention_amount: cols.retention_amount,
-    due_now: cols.due_now,
-    payment_schedule: cols.payment_schedule,
-    inclusions: b.inclusions ?? defaults.inclusions ?? null,
-    exclusions: b.exclusions ?? defaults.exclusions ?? null,
-    warranty_years: b.warranty_years ?? defaults.warranty_years ?? null,
-    warranty_text: b.warranty_text ?? defaults.warranty_text ?? null,
-    lead_time: b.lead_time ?? defaults.lead_time ?? null,
-    duration_estimate: b.duration_estimate ?? null,
-    access_requirements: b.access_requirements ?? null,
-    provisional_sums: b.provisional_sums || [],
-    provisional_sums_in_total: !!cols.provisional_sums_in_total,
-    optional_extras: normaliseExtras(b.optional_extras),
-    accepted_optional_extras: [],
-    cancellation_rights_apply: !!b.cancellation_rights_apply,
-    cancellation_notice_text: b.cancellation_notice_text != null ? String(b.cancellation_notice_text) : null,
-    site_id: picked.site_id,
-    phone_id: picked.phone_id,
-    email_id: picked.email_id,
-  });
-
-  await resolveRule(`produce_quote:customer:${customer_id}`);
-  if (lead?.id) await resolveRule(`produce_quote:lead:${lead.id}`);
-  const enquiryStage = lead?.stage || customer.stage;
-  if (['ENQUIRY', 'SITE_VISIT_BOOKED'].includes(enquiryStage)) {
-    if (lead?.id) {
-      await setStage(customer_id, 'QUOTE_PENDING', req.user.id, `Quote ${ref} created`, { leadId: lead.id });
-    } else {
-      await setStage(customer_id, 'QUOTE_PENDING', req.user.id, `Quote ${ref} created`);
-    }
-  }
-  await logActivity(customer_id, req.user.id, 'quote_created', `Quote ${ref} created - ${money(cols.total)}`, 'quote', created.id);
-  res.json({ id: created.id, ref, calc });
+  const result = await createDraftQuote({ userId: req.user.id, body: req.body || {} });
+  res.status(result.status).json(result.body);
 }));
 
 router.post('/preview', asyncHandler(async (req, res) => {

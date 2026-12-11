@@ -70,6 +70,19 @@ router.post('/login', asyncHandler(async (req, res) => {
   res.json({ user: publicUser(row) });
 }));
 
+router.post('/disconnect-assistant', asyncHandler(requireAuth), asyncHandler(async (req, res) => {
+  const user = await User.findByPk(req.user.id);
+  if (!user) return res.status(401).json({ error: 'Not signed in' });
+  await user.update({ token_version: nextTokenVersion(user) });
+  clearSession(res);
+  await logSecurityEvent({
+    actorUserId: user.id,
+    targetUserId: user.id,
+    action: SECURITY_ACTIONS.ASSISTANT_DISCONNECT,
+  });
+  res.json({ ok: true, signed_out: true });
+}));
+
 router.post('/logout', asyncHandler(async (req, res) => {
   const payload = readSessionPayload(req);
   clearSession(res);

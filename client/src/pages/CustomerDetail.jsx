@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { api, money, fmtDate, fmtDateTime } from '../lib/api';
 import { PageLoading, LoadError, StageBadge, StatusBadge, PriorityBadge, Modal, useToast, Toast, HoverTooltip } from '../components/ui.jsx';
+import ManualActionBadge from '../components/ManualActionBadge.jsx';
 import QuoteBuilder from '../components/QuoteBuilder.jsx';
 import BookVisit from '../components/BookVisit.jsx';
 import JobModal from '../components/JobModal.jsx';
@@ -245,7 +246,20 @@ export default function CustomerDetail() {
           <div className="mt-3 rounded-xl bg-slate-50 px-3 py-2">
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge status={activeLead.status} className="capitalize" />
+              <ManualActionBadge lead={activeLead} />
               <span className="text-xs font-medium text-slate-600">{leadSourceLabel(activeLead.source)}</span>
+              {activeLead.needs_manual_action ? (
+                <button type="button" className="text-xs font-medium text-brand-700" onClick={async () => {
+                  try { await api.post(`/ai/leads/${activeLead.id}/clear-manual-action`); load(); show('Marked as handled'); }
+                  catch (err) { show(err.message, 'error'); }
+                }}>Mark as handled</button>
+              ) : null}
+              {activeLead.ai_created && activeLead.status === 'NEW' ? (
+                <button type="button" className="text-xs font-medium text-rose-700" onClick={async () => {
+                  try { await api.post(`/ai/leads/${activeLead.id}/discard`); load(); show('AI record discarded'); }
+                  catch (err) { show(err.message, 'error'); }
+                }}>Discard AI record</button>
+              ) : null}
               {activeLead.next_action ? (
                 <span className="text-[11px] font-medium text-amber-800">Next: {activeLead.next_action}</span>
               ) : null}

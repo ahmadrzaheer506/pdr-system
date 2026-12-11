@@ -56,6 +56,8 @@ app.get('/api/branding/logo', (req, res) => {
 });
 
 // ---------- API routes ----------
+app.use('/api/assistant', require('./routes/assistantAuth'));
+app.use('/api/ai', require('./routes/ai'));
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/leads', require('./routes/leads'));
 app.use('/api/customers', require('./routes/customers'));
@@ -108,6 +110,9 @@ async function start() {
     console.log(`  Server running on http://${HOST}:${PORT}`);
     console.log(`  Data dir: ${DATA_DIR}\n`);
     setTimeout(runAutomationCycle, 4000);
+    if (!process.env.META_APP_SECRET || !process.env.META_VERIFY_TOKEN) {
+      console.warn('[whatsapp] META_APP_SECRET or META_VERIFY_TOKEN is unset. The webhook fails open, so leave AI enquiry automation on shadow until both are set.');
+    }
     const whatsapp = require('./integrations/whatsapp');
     whatsapp.ensureAppSubscription().catch((err) => {
       console.error('[whatsapp] subscribe_apps_failed', err && err.message);

@@ -63,6 +63,7 @@ const Customer = sequelize.define('Customer', {
   company_name: { type: DataTypes.TEXT },
   vat_number: { type: DataTypes.TEXT },
   qbo_id: { type: DataTypes.TEXT },
+  ai_created: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
 }, { tableName: 'customers', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' });
 
 /** Site address on a customer record (requirement 2.2). Fields match the previous scalar address + postcode. */
@@ -141,6 +142,11 @@ const Lead = sequelize.define('Lead', {
   site_id: { type: DataTypes.INTEGER },
   phone_id: { type: DataTypes.INTEGER },
   email_id: { type: DataTypes.INTEGER },
+  needs_manual_action: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  manual_action_reasons: jsonDefault([]),
+  ai_summary: { type: DataTypes.TEXT },
+  ai_created: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  ai_source_key: { type: DataTypes.TEXT },
 }, { tableName: 'leads', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' });
 
 /** Inbound chat (WhatsApp / Facebook / SMS / email) before office convert it to a lead. */
@@ -241,6 +247,8 @@ const Quote = sequelize.define('Quote', {
   pdf_file: { type: DataTypes.TEXT },
   notes: { type: DataTypes.TEXT },
   created_by: { type: DataTypes.INTEGER },
+  ai_created: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  ai_source_key: { type: DataTypes.TEXT },
   vat_treatment: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'standard' },
   labour_total: { type: DataTypes.DOUBLE, allowNull: false, defaultValue: 0 },
   materials_total: { type: DataTypes.DOUBLE, allowNull: false, defaultValue: 0 },

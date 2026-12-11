@@ -230,6 +230,8 @@ function buildBody(body) {
 }
 
 function readSecret(req) {
+  const webhook = trim(req.get('x-webhook-secret') || '');
+  if (webhook) return webhook;
   const header = trim(req.get('x-enquiry-secret') || '');
   if (header) return header;
   const auth = trim(req.get('authorization') || '');

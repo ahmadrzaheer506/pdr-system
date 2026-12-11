@@ -15,6 +15,7 @@ const crewAvailability = require('../crewAvailability');
 const crewNotifications = require('../crewNotifications');
 const { buildContext, validateProposal, proposalConflicts } = require('../services/schedulerEngine');
 const ai = require('../integrations/ai');
+const assistantClient = require('../services/assistantClient');
 const contacts = require('../customerContacts');
 const geocode = require('../geocode');
 const calendarSync = require('../calendarSync');
@@ -559,6 +560,61 @@ router.post('/ai/transcribe', (req, res, next) => {
   }
 }));
 
+function schedulingContext(context, quotesById) {
+  return {
+    staff: (context.staff || []).map((person) => ({
+      id: person.id,
+      name: person.name,
+      role: 'STAFF',
+      active: true,
+      is_driver: !!person.is_driver,
+      skills: person.skills || [],
+    })),
+    jobs: (context.unscheduledJobs || []).map((job) => {
+      const quote = quotesById.get(job.quote_id) || {};
+      const lines = Array.isArray(quote.items) ? quote.items : [];
+      return {
+        id: job.id,
+        title: job.title,
+        description: job.description || '',
+        job_type: job.job_type || null,
+        priority: job.priority,
+        needs_driver: job.needs_driver !== false,
+        required_skills: job.required_skills || [],
+        duration_estimate: quote.duration_estimate || '',
+        quote_text: lines.map((line) => line.description).filter(Boolean).join(' '),
+        created_at: job.created_at,
+      };
+    }),
+    holidays: (context.staff || []).filter((person) => person.on_holiday).map((person) => ({
+      user_id: person.id,
+      start_date: context.forDate,
+      end_date: context.forDate,
+    })),
+    busy: (context.staff || []).flatMap((person) => (person.busy_on || []).map((jobId) => ({
+      user_id: person.id,
+      work_date: context.forDate,
+      job_id: jobId,
+    }))),
+    catalogue: (context.catalogue || []).map((skill) => ({ id: skill.id, name: skill.name })),
+  };
+}
+
+function assignmentsFromJobs(jobs) {
+  return (jobs || []).map((job) => {
+    const option = (job.options || [])[0];
+    if (!option || !(option.user_ids || []).length) return null;
+    return {
+      job_id: job.id,
+      user_ids: option.user_ids,
+      start_time: '08:00',
+      end_time: '16:30',
+      note: option.why || null,
+      work_date: option.date,
+    };
+  }).filter(Boolean);
+}
+
 router.post('/ai/propose', asyncHandler(async (req, res) => {
   const { date, transcript } = req.body || {};
   const forDate = date || todayStr();
@@ -570,13 +626,45 @@ router.post('/ai/propose', asyncHandler(async (req, res) => {
     return res.json({ provider: 'none', assignments: [], unassigned: [], warnings: [], errors: [], summary: 'No unscheduled jobs waiting - nothing to propose.' });
   }
   try {
-    const { provider, proposal } = await ai.proposeSchedule(context, transcript || '');
+    const quoteIds = context.unscheduledJobs.map((job) => job.quote_id).filter(Boolean);
+    const quotes = quoteIds.length
+      ? await Quote.findAll({ where: { id: quoteIds }, attributes: ['id', 'duration_estimate', 'items'] })
+      : [];
+    const quotesById = new Map(quotes.map((quote) => [quote.id, plain(quote)]));
+    let notice = null;
+    let provider = 'builtin';
+    let proposal;
+    const remote = await assistantClient.proposeSchedule({
+      command: transcript || '',
+      from: forDate,
+      to: forDate,
+      context: schedulingContext(context, quotesById),
+    });
+    if (remote && Array.isArray(remote.jobs)) {
+      provider = 'assistant';
+      proposal = {
+        assignments: assignmentsFromJobs(remote.jobs),
+        unassigned: remote.jobs.filter((job) => !(job.options || []).length).map((job) => ({
+          job_id: job.id,
+          reason: (job.flags || []).join(', ') || 'No crew available',
+        })),
+        summary: remote.summary,
+        jobs: remote.jobs,
+      };
+    } else {
+      const local = await ai.proposeSchedule(context, transcript || '');
+      provider = local.provider;
+      proposal = local.proposal;
+      if (assistantClient.configured()) {
+        notice = 'The assistant was unavailable, so this is the built-in scheduler.';
+      }
+    }
     const validated = validateProposal(proposal, context);
     const created = await AiProposal.create({
       for_date: forDate,
       transcript: transcript || null,
       provider,
-      proposal: { ...proposal, assignments: validated.assignments },
+      proposal: { ...proposal, suggested: proposal.jobs || proposal.assignments, assignments: validated.assignments },
       warnings: [...validated.warnings, ...validated.errors],
       created_by: req.user.id,
     });
@@ -589,6 +677,8 @@ router.post('/ai/propose', asyncHandler(async (req, res) => {
       warnings: validated.warnings,
       errors: validated.errors,
       summary: proposal.summary,
+      jobs: proposal.jobs || [],
+      notice,
       context,
     });
   } catch (err) {
@@ -612,18 +702,34 @@ router.post('/ai/approve', asyncHandler(async (req, res) => {
   });
   if (errors.length) return res.status(400).json({ error: 'Some assignments failed validation', errors });
 
+  for (const a of clean) {
+    const day = a.work_date || context.forDate;
+    if (day === context.forDate) continue;
+    const blockers = await crewAvailability.holidayBlockers(day, a.user_ids);
+    const booked = await crewAvailability.assignmentConflicts({ id: a.job_id }, day, a.user_ids);
+    const extra = [...blockers, ...booked];
+    if (extra.length && !confirm_conflicts) {
+      return res.status(409).json({
+        error: 'Some of this crew are on holiday or already booked',
+        needs_confirm: true,
+        conflicts: extra,
+      });
+    }
+  }
+
   await sequelize.transaction(async (t) => {
     for (const a of clean) {
+      const day = a.work_date || context.forDate;
       const job = await Job.findByPk(a.job_id, { transaction: t });
       await job.update({
         status: 'SCHEDULED',
-        start_date: job.start_date || context.forDate,
-        end_date: job.end_date || job.start_date || context.forDate,
+        start_date: job.start_date || day,
+        end_date: job.end_date || a.end_date || day,
         start_time: a.start_time || '08:00',
         end_time: a.end_time || '16:30',
       }, { transaction: t });
       await job.reload({ transaction: t });
-      const dayResult = await jobDays.setDayCrew(job, context.forDate, a.user_ids, t);
+      const dayResult = await jobDays.setDayCrew(job, day, a.user_ids, t);
       if (dayResult.error) throw new Error(dayResult.error);
       await crewNotifications.notifyCrewChange({
         job,
@@ -637,14 +743,25 @@ router.post('/ai/approve', asyncHandler(async (req, res) => {
       if (canPromoteToScheduled(lead?.stage || cust?.stage)) {
         await setStage(job.customer_id, 'SCHEDULED', req.user.id, 'Scheduled via AI assistant', { leadId: lead?.id || job.lead_id });
       }
-      await logActivity(job.customer_id, req.user.id, 'job_scheduled', `"${job.title}" scheduled via AI assistant for ${context.forDate}`, 'job', a.job_id);
+      await logActivity(job.customer_id, req.user.id, 'job_scheduled', `"${job.title}" scheduled via AI assistant for ${day}`, 'job', a.job_id);
     }
   });
 
   if (proposal_id) {
+    const existing = await AiProposal.findByPk(proposal_id);
+    const previous = existing && existing.proposal ? existing.proposal : {};
     await AiProposal.update(
-      { status: 'approved', approved_at: new Date(), proposal: { assignments: clean } },
-      { where: { id: proposal_id } }
+      {
+        status: 'approved',
+        approved_at: new Date(),
+        proposal: {
+          ...previous,
+          suggested: previous.suggested || previous.jobs || previous.assignments,
+          chosen: clean,
+          assignments: clean,
+        },
+      },
+      { where: { id: proposal_id } },
     );
   }
   await Promise.all(clean.map((a) => calendarSync.syncJob(a.job_id)));

@@ -14,6 +14,9 @@ const SECURITY_ACTIONS = Object.freeze({
   ADMIN_TEMP_PASSWORD: 'admin_temp_password',
   FORGOT_PASSWORD: 'forgot_password',
   PASSWORD_RESET: 'password_reset',
+  ASSISTANT_LOGIN_SUCCESS: 'assistant_login_success',
+  ASSISTANT_LOGIN_FAILURE: 'assistant_login_failure',
+  ASSISTANT_DISCONNECT: 'assistant_disconnect',
 });
 
 function nextTokenVersion(user) {

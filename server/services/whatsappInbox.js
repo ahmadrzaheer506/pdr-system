@@ -4,7 +4,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { Op } = require('sequelize');
+const { Op, literal } = require('sequelize');
 const {
   WhatsAppThread,
   WhatsAppMessage,
@@ -181,13 +181,29 @@ async function ingestChannelMessage({ channel = 'whatsapp', name = null, phone =
     await thread.reload();
   }
 
-  const waMsg = await WhatsAppMessage.create({
-    thread_id: thread.id,
-    direction: 'in',
-    body: storedBody,
-    meta: meta && typeof meta === 'object' ? meta : {},
-    status: 'received',
-  });
+  const incoming = meta && typeof meta === 'object' ? meta : {};
+  if (incoming.type === 'edit' && incoming.original_wa_id) {
+    const edited = await applyInboundEdit(thread, incoming.original_wa_id, storedBody);
+    if (edited) {
+      await scheduleAnalysis(thread, shown, incoming);
+      return { threadId: thread.id, messageId: edited.id, edited: true, customerId: null, leadId: thread.lead_id || null, status: thread.status };
+    }
+  }
+  let waMsg;
+  try {
+    waMsg = await WhatsAppMessage.create({
+      thread_id: thread.id,
+      direction: 'in',
+      body: storedBody,
+      meta: incoming,
+      status: 'received',
+    });
+  } catch (err) {
+    if (err.name === 'SequelizeUniqueConstraintError') {
+      return { threadId: thread.id, messageId: null, duplicate: true, customerId: null, leadId: thread.lead_id || null, status: thread.status };
+    }
+    throw err;
+  }
 
   let customerMessageId = null;
   const liveLinked = await existingCustomerId(thread.customer_id);
@@ -219,6 +235,10 @@ async function ingestChannelMessage({ channel = 'whatsapp', name = null, phone =
     }));
   }
 
+  if (thread.status !== 'ignored' && (thread.channel || 'whatsapp') === 'whatsapp' && !['reaction', 'sticker', 'video', 'unsupported'].includes(String(incoming.type || ''))) {
+    await scheduleAnalysis(thread, shown, incoming);
+  }
+
   return {
     threadId: thread.id,
     messageId: waMsg.id,
@@ -229,6 +249,42 @@ async function ingestChannelMessage({ channel = 'whatsapp', name = null, phone =
   };
 }
 
+async function applyInboundEdit(thread, originalWaId, body) {
+  const sequelize = WhatsAppMessage.sequelize;
+  const original = await WhatsAppMessage.findOne({
+    where: sequelize.and(
+      { thread_id: thread.id, direction: 'in' },
+      sequelize.literal(`meta->>'wa_id' = ${sequelize.escape(String(originalWaId))}`),
+    ),
+  });
+  if (!original) return null;
+  const prev = original.meta && typeof original.meta === 'object' ? original.meta : {};
+  await original.update({ body, meta: { ...prev, edited: true } });
+  return original;
+}
+
+async function scheduleAnalysis(thread, phone, meta) {
+  try {
+    const { getSetting } = require('../db');
+    const { scheduleThread } = require('./assistantClient');
+    const mode = (await getSetting('ai_enquiry_automation')) || 'shadow';
+    await scheduleThread({
+      thread_id: thread.id,
+      channel: thread.channel || 'whatsapp',
+      mode,
+      sender: { name: thread.display_name, phone },
+      message: {
+        type: meta.type || 'text',
+        body: thread.last_preview,
+        transcript: meta.transcript || null,
+        transcript_failed: !!meta.transcript_error,
+      },
+    });
+  } catch {
+    /* the inbox still has the message */
+  }
+}
+
 function ingestWhatsAppMessage(payload) {
   return ingestChannelMessage({ ...payload, channel: 'whatsapp' });
 }
@@ -236,6 +292,21 @@ function ingestWhatsAppMessage(payload) {
 async function attachInboundMedia(msg, result) {
   const ref = whatsapp.inboundMediaRef(msg);
   if (!ref || !result?.messageId) return;
+  if (typeof WhatsAppMessage.count === 'function') {
+    const recent = await WhatsAppMessage.count({
+      where: {
+        thread_id: result.threadId,
+        [Op.and]: [
+          literal("meta->>'media_id' IS NOT NULL"),
+          literal("created_at > now() - interval '1 hour'"),
+        ],
+      },
+    });
+    if (recent >= 30) {
+      whatsapp.logWhatsApp('info', 'inbound_media_skipped', { reason: 'hourly_cap', thread_id: result.threadId });
+      return;
+    }
+  }
   if (!whatsapp.isConfigured()) {
     whatsapp.logWhatsApp('info', 'inbound_media_skipped', { reason: 'not_configured', type: ref.type });
     return;
@@ -273,6 +344,19 @@ async function attachInboundMedia(msg, result) {
       if (stored.file) nextMeta.file_id = stored.file.id;
     }
 
+    if (String(ref.type || '').startsWith('audio') || String(mime).startsWith('audio')) {
+      if (downloaded.buffer.length > 750000) {
+        nextMeta.transcript_error = 'longer than 3 minutes';
+      } else {
+        try {
+          const heard = await require('../integrations/ai').transcribe(downloaded.buffer, mime);
+          if (heard && heard.text) nextMeta.transcript = heard.text;
+          else nextMeta.transcript_error = 'transcription unavailable';
+        } catch (err) {
+          nextMeta.transcript_error = 'transcription failed';
+        }
+      }
+    }
     await WhatsAppMessage.update({ meta: nextMeta }, { where: { id: result.messageId } });
     if (result.customerMessageId) {
       const crmRow = await Message.findByPk(result.customerMessageId);
