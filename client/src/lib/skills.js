@@ -293,6 +293,26 @@ export function toggleStaffSkill(list, skillId, level = 'competent') {
   return [...cur, { skill_id: id, level: parseLevel(level) }];
 }
 
+/**
+ * Add or drop many catalogue skills at once. Already-ticked levels are kept.
+ */
+export function mergeStaffSkills(list, skillIds, selected, level = 'competent') {
+  const ids = [...new Set((skillIds || [])
+    .map((id) => Number(id))
+    .filter((id) => Number.isInteger(id) && id > 0))];
+  if (!ids.length) return Array.isArray(list) ? list : [];
+  if (selected) {
+    const cur = Array.isArray(list) ? list : [];
+    const have = new Set(cur.map((row) => Number(row.skill_id ?? row)));
+    const extra = ids
+      .filter((id) => !have.has(id))
+      .map((id) => ({ skill_id: id, level: parseLevel(level) }));
+    return extra.length ? [...cur, ...extra] : cur;
+  }
+  const drop = new Set(ids);
+  return (Array.isArray(list) ? list : []).filter((row) => !drop.has(Number(row.skill_id ?? row)));
+}
+
 export function setStaffSkillLevel(list, skillId, level) {
   const id = Number(skillId);
   const parsed = parseLevel(level);

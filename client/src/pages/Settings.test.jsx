@@ -68,7 +68,7 @@ describe('Settings staff roles (requirement 1.4)', () => {
     });
   });
 
-  it('offers the three stored roles without renaming UI labels', async () => {
+  it('offers the three stored roles with a short name and access hint', async () => {
     const user = userEvent.setup();
     render(<Settings />);
     await user.click(screen.getByRole('button', { name: /staff & users/i }));
@@ -78,9 +78,9 @@ describe('Settings staff roles (requirement 1.4)', () => {
     await user.click(trigger);
     const values = screen.getAllByRole('option').map((o) => o.getAttribute('data-value'));
     expect(values).toEqual(['STAFF', 'OFFICE', 'ADMIN']);
-    expect(screen.getByRole('option', { name: /field staff - jobs only/i })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: /office - crm, quotes, scheduling/i })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: /owner\/admin - full access/i })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /field staff/i })).toHaveTextContent(/no prices or financials/i);
+    expect(screen.getByRole('option', { name: /^office/i })).toHaveTextContent(/crm, quotes, visits/i);
+    expect(screen.getByRole('option', { name: /owner \/ admin/i })).toHaveTextContent(/full access/i);
     expect(screen.queryByRole('option', { name: /^director$/i })).toBeNull();
     expect(screen.queryByRole('option', { name: /^operative$/i })).toBeNull();
   });
@@ -91,7 +91,7 @@ describe('Settings staff roles (requirement 1.4)', () => {
     await user.click(screen.getByRole('button', { name: /staff & users/i }));
     await user.click(await screen.findByRole('button', { name: /add user/i }));
     expect(screen.queryByText(/restrict job costing/i)).toBeNull();
-    await pickSelectOption(user, /^role$/i, /office - crm, quotes, scheduling/i);
+    await pickSelectOption(user, /^role$/i, /^office/i);
     expect(screen.getByRole('checkbox', { name: /restrict job costing and labour-cost figures/i })).toBeInTheDocument();
   });
 });
@@ -294,10 +294,13 @@ describe('Settings staff skills, driver, and pay rates (requirement 1.8)', () =>
     await user.click(screen.getByRole('button', { name: /staff & users/i }));
     await user.click(await screen.findByRole('button', { name: /add user/i }));
     expect(screen.getByLabelText(/hourly cost/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/cis status/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^employment$/i)).toHaveAttribute('data-value', 'none');
+    await user.click(screen.getByLabelText(/^employment$/i));
+    expect(screen.getByRole('option', { name: /^paye$/i })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /not under cis/i })).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: /can drive/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^roofing$/i })).toBeInTheDocument();
-    await pickSelectOption(user, /^role$/i, /owner\/admin - full access/i);
+    await pickSelectOption(user, /^role$/i, /owner \/ admin/i);
     expect(screen.queryByRole('checkbox', { name: /can drive/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /^roofing$/i })).toBeNull();
     expect(screen.getByLabelText(/hourly cost/i)).toBeInTheDocument();
@@ -308,7 +311,7 @@ describe('Settings staff skills, driver, and pay rates (requirement 1.8)', () =>
     render(<Settings />);
     await user.click(screen.getByRole('button', { name: /staff & users/i }));
     expect(await screen.findByText('£24.50/h')).toBeInTheDocument();
-    expect(screen.getByText('20%')).toBeInTheDocument();
+    expect(screen.getByText('CIS 20%')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /more actions for jamie staff/i }));
     await user.click(screen.getByRole('button', { name: /^edit$/i }));
     expect(screen.getByDisplayValue('Jamie Staff')).toBeInTheDocument();
@@ -316,7 +319,7 @@ describe('Settings staff skills, driver, and pay rates (requirement 1.8)', () =>
     await user.click(screen.getByRole('button', { name: /^lead work$/i }));
     await user.clear(screen.getByLabelText(/hourly cost/i));
     await user.type(screen.getByLabelText(/hourly cost/i), '26');
-    await pickSelectOption(user, /cis status/i, /gross status \(0%\)/i);
+    await pickSelectOption(user, /^employment$/i, /gross status \(0%\)/i);
     await user.click(screen.getByRole('button', { name: /save changes/i }));
     expect(api.put).toHaveBeenCalledWith('/settings/users/3', expect.objectContaining({
       skills: expect.arrayContaining([

@@ -38,7 +38,11 @@ export default function NewCustomerModal({ open, onClose }) {
         name: form.name.trim(),
         phones: form.phone.trim() ? [{ value: form.phone.trim(), type: form.phone_type, is_primary: true }] : [],
         emails: form.email.trim() ? [{ value: form.email.trim(), type: form.email_type, is_primary: true }] : [],
-        sites: form.address.trim() ? [{ address: form.address.trim(), is_primary: true }] : [],
+        sites: form.address.trim() ? [{
+          address: form.address.trim(),
+          is_primary: true,
+          ...(form.postcode?.trim() ? { postcode: form.postcode.trim() } : {}),
+        }] : [],
         customer_type: form.customer_type,
         company_name: form.customer_type === 'commercial' ? form.company_name.trim() : null,
         vat_number: form.customer_type === 'commercial' ? (form.vat_number.trim() || null) : null,
