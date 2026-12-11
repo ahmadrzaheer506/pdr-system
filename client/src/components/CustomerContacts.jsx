@@ -5,6 +5,7 @@ import { PHONE_TYPES, EMAIL_TYPES, formatSite, typeLabel, emailFormatError } fro
 import { duplicateFromError } from '../lib/duplicates';
 import DuplicateCustomerNotice from './DuplicateCustomerNotice.jsx';
 import SelectMenu from './SelectMenu.jsx';
+import AddressAutocomplete from './AddressAutocomplete.jsx';
 
 function PrimaryBadge({ on }) {
   if (!on) return null;
@@ -84,7 +85,7 @@ export default function CustomerContacts({ customer, onChanged, onError }) {
 
 function SiteList({ customer, onChanged, onError }) {
   const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState({ address: '' });
+  const [form, setForm] = useState({ address: '', postcode: '' });
   const [saving, setSaving] = useState(false);
   const sites = customer.sites || [];
 
@@ -92,8 +93,10 @@ function SiteList({ customer, onChanged, onError }) {
     e.preventDefault();
     setSaving(true);
     try {
-      await api.post(`/customers/${customer.id}/sites`, form);
-      setForm({ address: '' });
+      const payload = { address: form.address };
+      if (form.postcode?.trim()) payload.postcode = form.postcode.trim();
+      await api.post(`/customers/${customer.id}/sites`, payload);
+      setForm({ address: '', postcode: '' });
       setAdding(false);
       onChanged();
     } catch (err) {
@@ -138,18 +141,25 @@ function SiteList({ customer, onChanged, onError }) {
       </ul>
       {adding && (
         <AddBar
-          onCancel={() => { setAdding(false); setForm({ address: '' }); }}
+          onCancel={() => { setAdding(false); setForm({ address: '', postcode: '' }); }}
           saving={saving}
           saveLabel="Save site"
           onSubmit={add}
         >
-          <input
+          <AddressAutocomplete
             className="input"
-            placeholder="Address"
             value={form.address}
-            onChange={(e) => setForm({ ...form, address: e.target.value })}
             required
             aria-label="New site address"
+            onChange={(address) => setForm((prev) => ({
+              ...prev,
+              address,
+              postcode: address ? prev.postcode : '',
+            }))}
+            onPlace={(place) => setForm({
+              address: place.address,
+              postcode: place.postalCode || '',
+            })}
           />
         </AddBar>
       )}

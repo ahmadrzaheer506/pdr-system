@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Plug, Building2, Users, Plus, ExternalLink, Copy, Shield, Trash2, Bell, Package, FileText, Search, MoreHorizontal, Landmark, Percent, Image, Clock, Mail, Upload, Wrench, ChevronDown, Camera, Download } from 'lucide-react';
+import { Plug, Building2, Users, Plus, ExternalLink, Copy, Shield, Trash2, Bell, Package, FileText, Search, MoreHorizontal, Landmark, Percent, Image, Clock, Mail, Upload, Wrench, ChevronDown, Camera, Download, HardHat, Briefcase } from 'lucide-react';
 import { api, fmtTimeAgo, fmtDate, money } from '../lib/api';
 import { PageLoading, LoadError, ModeBadge, Avatar, Modal, ConfirmModal, useToast, Toast, avatarUrl, DEFAULT_USER_AVATAR } from '../components/ui.jsx';
 import { useAuth } from '../lib/auth.jsx';
@@ -18,6 +18,7 @@ import DatePicker from '../components/DatePicker.jsx';
 import ScrollTabBar from '../components/ScrollTabBar.jsx';
 import PhotoUploadButton from '../components/PhotoUploadButton.jsx';
 import PageHeader from '../components/PageHeader.jsx';
+import AddressAutocomplete from '../components/AddressAutocomplete.jsx';
 
 const TABS = [
   { id: 'company', label: 'Company', icon: Building2 },
@@ -51,9 +52,9 @@ const TIMESHEET_BOOL_FIELDS = [
 ];
 
 const ROLE_OPTIONS = [
-  { value: ROLES.STAFF, label: 'Field staff - jobs only, no prices/financials' },
-  { value: ROLES.OFFICE, label: 'Office - CRM, quotes, scheduling' },
-  { value: ROLES.ADMIN, label: 'Owner/Admin - full access' },
+  { value: ROLES.STAFF, label: 'Field staff', hint: 'Jobs and timesheets only. No prices or financials.', Icon: HardHat },
+  { value: ROLES.OFFICE, label: 'Office', hint: 'CRM, quotes, visits, and scheduling.', Icon: Briefcase },
+  { value: ROLES.ADMIN, label: 'Owner / Admin', hint: 'Full access, including settings and financials.', Icon: Shield },
 ];
 
 const CHANNEL_OPTIONS = [
@@ -495,7 +496,26 @@ function CompanyTab({ canEdit }) {
         >
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="sm:col-span-2"><label className="label" htmlFor="company-name">Company name</label><input id="company-name" className="input" disabled={!canEdit} value={company.name || ''} onChange={set('name')} /></div>
-            <div className="sm:col-span-2"><label className="label" htmlFor="company-address">Address</label><input id="company-address" className="input" disabled={!canEdit} value={company.address || ''} onChange={set('address')} /></div>
+            <div className="sm:col-span-2">
+              <label className="label" htmlFor="company-address">Address</label>
+              <AddressAutocomplete
+                id="company-address"
+                disabled={!canEdit}
+                value={company.address || ''}
+                onChange={(address) => setSettings((s) => ({
+                  ...s,
+                  company: { ...(s.company || {}), address },
+                }))}
+                onPlace={(place) => setSettings((s) => ({
+                  ...s,
+                  company: {
+                    ...(s.company || {}),
+                    address: place.address,
+                    city: place.city || s.company?.city || '',
+                  },
+                }))}
+              />
+            </div>
             <div className="sm:col-span-2"><label className="label" htmlFor="company-city">City</label><input id="company-city" className="input" disabled={!canEdit} value={company.city || ''} onChange={set('city')} /></div>
             <div><label className="label" htmlFor="company-phone">Phone</label><input id="company-phone" className="input" disabled={!canEdit} value={company.phone || ''} onChange={set('phone')} /></div>
             <div><label className="label" htmlFor="company-email">Email</label><input id="company-email" className="input" disabled={!canEdit} value={company.email || ''} onChange={set('email')} /></div>
@@ -857,20 +877,22 @@ function VatRatesEditor({ rates, onChange, canEdit }) {
   );
 }
 
-const CIS_STATUS_OPTIONS = [
+const STAFF_EMPLOYMENT_OPTIONS = [
+  { value: 'paye', label: 'PAYE' },
+  { divider: true },
   { value: 'none', label: 'Not under CIS' },
-  { value: 'gross', label: 'Gross status (0%)' },
-  { value: 'net20', label: 'Registered (20%)' },
-  { value: 'higher30', label: 'Unverified (30%)' },
+  { value: 'gross', label: 'CIS — Gross status (0%)' },
+  { value: 'net20', label: 'CIS — Registered (20%)' },
+  { value: 'higher30', label: 'CIS — Unverified (30%)' },
 ];
 
 function cisShort(status) {
-  const found = CIS_STATUS_OPTIONS.find((o) => o.value === status);
-  if (!found || status === 'none') return '-';
-  if (status === 'gross') return 'Gross';
-  if (status === 'net20') return '20%';
-  if (status === 'higher30') return '30%';
-  return found.label;
+  if (status === 'paye') return 'PAYE';
+  if (!status || status === 'none') return 'Not CIS';
+  if (status === 'gross') return 'CIS 0%';
+  if (status === 'net20') return 'CIS 20%';
+  if (status === 'higher30') return 'CIS 30%';
+  return 'CIS';
 }
 
 function showFormError(setError, show, message) {
@@ -899,13 +921,13 @@ function PayFields({ form, set, idPrefix, holidayPlaceholder }) {
         <input id={`${idPrefix}-hourly-cost`} className="input" type="number" min="0" step="0.01" value={form.hourly_cost} onChange={set('hourly_cost')} />
       </div>
       <div className="min-w-0">
-        <label className="label" htmlFor={`${idPrefix}-cis-status`}>CIS status</label>
+        <label className="label" htmlFor={`${idPrefix}-cis-status`}>Employment</label>
         <SelectMenu
           id={`${idPrefix}-cis-status`}
-          label="CIS status"
-          value={form.cis_status}
+          label="Employment"
+          value={form.cis_status || 'none'}
           onChange={(value) => set('cis_status')({ target: { value } })}
-          options={CIS_STATUS_OPTIONS}
+          options={STAFF_EMPLOYMENT_OPTIONS}
         />
       </div>
       <div className="min-w-0">
@@ -1543,13 +1565,13 @@ function AddStaffModal({ open, onClose, onSaved, show }) {
         </FormSection>
         <FormSection title="Role">
           <div>
-            <label className="label" htmlFor="add-user-role">Role</label>
             <SelectMenu
               id="add-user-role"
               label="Role"
               value={form.role}
               onChange={(value) => setForm({ ...form, role: value, financials_restricted: value === ROLES.OFFICE ? form.financials_restricted : false })}
               options={ROLE_OPTIONS}
+              multiline
             />
           </div>
           {form.role === ROLES.OFFICE && (
@@ -1712,7 +1734,6 @@ function EditUserModal({ user, lockRole, onClose, onSaved, show }) {
         </FormSection>
         <FormSection title="Role">
           <div>
-            <label className="label" htmlFor="edit-user-role">Role</label>
             <SelectMenu
               id="edit-user-role"
               label="Role"
@@ -1720,6 +1741,7 @@ function EditUserModal({ user, lockRole, onClose, onSaved, show }) {
               disabled={lockRole}
               onChange={(value) => setForm({ ...form, role: value, financials_restricted: value === ROLES.OFFICE ? form.financials_restricted : false })}
               options={ROLE_OPTIONS}
+              multiline
             />
           </div>
           {form.role === ROLES.OFFICE && (

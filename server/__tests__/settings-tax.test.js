@@ -176,6 +176,7 @@ describe('GET /api/settings company bank (requirement 17.1)', () => {
     expect(res.body.settings.company.bank_account_number).toBe('12345678');
     expect(res.body.settings.company.bank_sort_code).toBe('20-00-00');
     expect(res.body.settings.company.bank_name).toBe('Barclays');
+    expect(typeof res.body.google_maps_api_key).toBe('string');
   });
 
   test('office omits bank details', async () => {

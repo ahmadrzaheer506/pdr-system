@@ -22,6 +22,27 @@ function Harness() {
 }
 
 describe('SelectMenu', () => {
+  it('draws a separator when an option is marked as a divider', async () => {
+    const user = userEvent.setup();
+    render(
+      <SelectMenu
+        id="employment"
+        label="Employment"
+        value="paye"
+        onChange={() => {}}
+        options={[
+          { value: 'paye', label: 'PAYE' },
+          { divider: true },
+          { value: 'none', label: 'Not under CIS' },
+        ]}
+      />,
+    );
+    await user.click(screen.getByLabelText(/^employment$/i));
+    expect(screen.getByTestId('select-menu-divider')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /^paye$/i })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /not under cis/i })).toBeInTheDocument();
+  });
+
   it('opens the catalogue-style list and selects an option', async () => {
     const user = userEvent.setup();
     render(<Harness />);

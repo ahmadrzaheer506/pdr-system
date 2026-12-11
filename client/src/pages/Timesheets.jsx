@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Clock, MapPin, AlertTriangle, Check, Download, TrendingUp, TrendingDown, Radio, Square, Coffee, X, Pencil } from 'lucide-react';
+import { Clock, MapPin, AlertTriangle, Check, Download, TrendingUp, TrendingDown, Radio, Square, Coffee, X, Pencil, Camera } from 'lucide-react';
 import { api, money, fmtDate } from '../lib/api';
 import { formatClockTime } from '../lib/clockTime';
 import { PageLoading, StatusBadge, Avatar, EmptyState, Modal, useToast, Toast } from '../components/ui.jsx';
@@ -715,10 +715,13 @@ function formFromRow(row) {
 
 function ClockStampFields({ idPrefix, heading, date, time, onDate, onTime }) {
   return (
-    <div>
-      <p className="mb-1.5 text-xs font-semibold text-slate-700">{heading}</p>
+    <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
+      <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        <Clock size={13} className="text-slate-400" aria-hidden="true" />
+        {heading}
+      </p>
       <div className="grid grid-cols-2 gap-2">
-        <div>
+        <div className="min-w-0">
           <label className="label" htmlFor={`${idPrefix}-date`}>Date</label>
           <DatePicker
             id={`${idPrefix}-date`}
@@ -728,7 +731,7 @@ function ClockStampFields({ idPrefix, heading, date, time, onDate, onTime }) {
             onChange={onDate}
           />
         </div>
-        <div>
+        <div className="min-w-0">
           <label className="label" htmlFor={`${idPrefix}-time`}>Time</label>
           <input
             id={`${idPrefix}-time`}
@@ -748,10 +751,15 @@ function ClockStampFields({ idPrefix, heading, date, time, onDate, onTime }) {
 
 function EditModal({ row, onClose, onSaved, onError }) {
   const [form, setForm] = useState(() => formFromRow(row));
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
     setForm(formFromRow(row));
+    setSaving(false);
   }, [row]);
   if (!row) return null;
+
+  const photoSrc = clockOutPhotoSrc(row.photo_file);
+  const subtitle = [row.user_name, fmtDate(row.work_date), row.job_title].filter(Boolean).join(' · ');
 
   const save = async (e) => {
     e.preventDefault();
@@ -761,6 +769,7 @@ function EditModal({ row, onClose, onSaved, onError }) {
       onError('Pick a date and time for clock in and clock out');
       return;
     }
+    setSaving(true);
     try {
       await api.put(`/timesheets/${row.id}`, {
         clock_in,
@@ -771,44 +780,104 @@ function EditModal({ row, onClose, onSaved, onError }) {
       });
       onSaved();
     } catch (err) {
+      setSaving(false);
       onError(err.message);
     }
   };
 
   return (
-    <Modal open={!!row} onClose={onClose} title={`Edit - ${row.user_name}, ${fmtDate(row.work_date)}`}>
-      <form onSubmit={save} className="space-y-3">
-        {clockOutPhotoSrc(row.photo_file) && (
-          <img src={clockOutPhotoSrc(row.photo_file)} alt="Clock-out site photo" className="w-full rounded-lg" />
-        )}
-        <ClockStampFields
-          idPrefix="edit-clock-in"
-          heading="Clock in"
-          date={form.inDate || ''}
-          time={form.inTime || ''}
-          onDate={(inDate) => setForm({ ...form, inDate })}
-          onTime={(inTime) => setForm({ ...form, inTime })}
-        />
-        <ClockStampFields
-          idPrefix="edit-clock-out"
-          heading="Clock out"
-          date={form.outDate || ''}
-          time={form.outTime || ''}
-          onDate={(outDate) => setForm({ ...form, outDate })}
-          onTime={(outTime) => setForm({ ...form, outTime })}
-        />
-        <div>
-          <label className="label">Break (minutes)</label>
-          <input className="input" type="number" min="0" value={form.break_minutes ?? 0} onChange={(e) => setForm({ ...form, break_minutes: e.target.value })} />
-          <p className="text-xs text-slate-400 mt-1">Paid log only - does not reduce hours.</p>
+    <Modal
+      open={!!row}
+      onClose={onClose}
+      title="Edit timesheet"
+      subtitle={subtitle}
+      size="xl"
+      footer={(
+        <>
+          <button type="button" className="btn-secondary" disabled={saving} onClick={onClose}>Cancel</button>
+          <button type="submit" form="timesheet-edit-form" className="btn-primary" disabled={saving}>
+            {saving ? 'Saving…' : 'Save changes'}
+          </button>
+        </>
+      )}
+    >
+      <form id="timesheet-edit-form" onSubmit={save} className="space-y-4">
+        {photoSrc ? (
+          <div className="flex items-center gap-3 rounded-xl border border-slate-200/80 bg-slate-50/60 p-2.5">
+            <img
+              src={photoSrc}
+              alt="Clock-out site photo"
+              className="h-16 w-16 shrink-0 rounded-lg bg-white object-contain ring-1 ring-slate-200/80"
+            />
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-sm font-medium text-slate-800">
+                <Camera size={14} className="text-slate-400" aria-hidden="true" />
+                Site photo
+              </p>
+              <p className="mt-0.5 text-xs text-slate-500">Taken at clock-out</p>
+            </div>
+          </div>
+        ) : null}
+        <div className="space-y-3">
+          <ClockStampFields
+            idPrefix="edit-clock-in"
+            heading="Clock in"
+            date={form.inDate || ''}
+            time={form.inTime || ''}
+            onDate={(inDate) => setForm({ ...form, inDate })}
+            onTime={(inTime) => setForm({ ...form, inTime })}
+          />
+          <ClockStampFields
+            idPrefix="edit-clock-out"
+            heading="Clock out"
+            date={form.outDate || ''}
+            time={form.outTime || ''}
+            onDate={(outDate) => setForm({ ...form, outDate })}
+            onTime={(outTime) => setForm({ ...form, outTime })}
+          />
         </div>
-        <div><label className="label">Notes</label><textarea className="input" rows={2} value={form.notes || ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></div>
-        <div>
-          <label className="label">Reason for the change (required)</label>
-          <input className="input" value={form.edit_reason || ''} onChange={(e) => setForm({ ...form, edit_reason: e.target.value })} required placeholder="e.g. Forgot to clock out, confirmed finish time with Jamie" />
-          <p className="text-xs text-slate-400 mt-1">Recorded against the timesheet so there's a clear audit trail.</p>
+        <div className="rounded-xl border border-slate-200/80 bg-white p-3">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-slate-400">
+              <Coffee size={15} aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <label className="label" htmlFor="edit-break-minutes">Break (minutes)</label>
+              <input
+                id="edit-break-minutes"
+                className="input"
+                type="number"
+                min="0"
+                value={form.break_minutes ?? 0}
+                onChange={(e) => setForm({ ...form, break_minutes: e.target.value })}
+              />
+              <p className="mt-1 text-xs text-slate-400">Paid log only — does not reduce hours.</p>
+            </div>
+          </div>
         </div>
-        <button className="btn-primary w-full">Save changes</button>
+        <div>
+          <label className="label" htmlFor="edit-notes">Notes</label>
+          <textarea
+            id="edit-notes"
+            className="input min-h-[2.75rem] resize-y leading-snug"
+            rows={2}
+            value={form.notes || ''}
+            onChange={(e) => setForm({ ...form, notes: e.target.value })}
+            placeholder="Optional handover notes"
+          />
+        </div>
+        <div className="rounded-xl border border-amber-200/80 bg-amber-50/50 p-3">
+          <label className="label" htmlFor="edit-reason">Reason for the change</label>
+          <input
+            id="edit-reason"
+            className="input bg-white"
+            value={form.edit_reason || ''}
+            onChange={(e) => setForm({ ...form, edit_reason: e.target.value })}
+            required
+            placeholder="e.g. Forgot to clock out, confirmed finish time with Jamie"
+          />
+          <p className="mt-1 text-xs text-slate-500">Required — kept on the timesheet as an audit trail.</p>
+        </div>
       </form>
     </Modal>
   );
