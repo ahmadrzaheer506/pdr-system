@@ -54,7 +54,7 @@ jest.mock('../models', () => ({
   },
   JobFile: { findAll: jest.fn().mockResolvedValue([]), findOne: jest.fn(), create: jest.fn() },
   JobVariation: { findAll: jest.fn().mockResolvedValue([]), findOne: jest.fn(), create: jest.fn(), max: jest.fn() },
-  Notification: { bulkCreate: jest.fn().mockResolvedValue([]), update: jest.fn().mockResolvedValue([0]) },
+  Notification: { bulkCreate: jest.fn().mockResolvedValue([]), update: jest.fn().mockResolvedValue([0]), findAll: jest.fn().mockResolvedValue([]) },
   Invoice: { findOne: jest.fn().mockResolvedValue(null) },
   AiProposal: {},
   Skill: {
@@ -217,7 +217,10 @@ describe('GET /api/jobs/:id/messages', () => {
     ]);
     expect(res.body.job).toBeUndefined();
     const { Notification } = require('../models');
-    expect(Notification.update).not.toHaveBeenCalled();
+    expect(Notification.update).toHaveBeenCalledWith(
+      { read_at: expect.any(Date) },
+      { where: { user_id: 1, kind: 'job_chat', job_id: 4, read_at: null } },
+    );
   });
 });
 
@@ -639,6 +642,7 @@ describe('GET /api/jobs list filters', () => {
     expect(res.body.jobs[0].customer_name).toBe('testdeveloper');
     expect(res.body.jobs[0].lead_ref).toBe('L-0001');
     expect(res.body.jobs[0].quote_ref).toBe('Q-2026-0001');
+    expect(res.body.jobs[0].job_chat_unread).toBe(0);
     const arg = Job.findAll.mock.calls[0][0];
     expect(arg.where.status).toBe('SCHEDULED');
     expect(arg.where.priority).toBe('high');

@@ -1,5 +1,5 @@
 jest.mock('../models', () => ({
-  Notification: { bulkCreate: jest.fn(), findOne: jest.fn(), update: jest.fn() },
+  Notification: { bulkCreate: jest.fn(), findOne: jest.fn(), findAll: jest.fn(), update: jest.fn() },
   User: { findAll: jest.fn() },
   JobDayAssignment: { findAll: jest.fn() },
 }));
@@ -15,7 +15,7 @@ const { Notification, User, JobDayAssignment } = require('../models');
 const email = require('../integrations/email');
 const {
   hrefFor, titleFor, createNotifications, notifyOffice, notifyJobChatMessage, markJobChatRead,
-  KIND_TITLES, serialize,
+  unreadJobChatCounts, KIND_TITLES, serialize,
 } = require('../notifications');
 
 function staff(id, prefs) {
@@ -33,6 +33,7 @@ describe('notifications helper (requirement 13.1 / 13.2)', () => {
     jest.clearAllMocks();
     Notification.bulkCreate.mockResolvedValue([]);
     Notification.findOne.mockResolvedValue(null);
+    Notification.findAll.mockResolvedValue([]);
     User.findAll.mockResolvedValue([]);
   });
 
@@ -194,6 +195,19 @@ describe('notifications helper (requirement 13.1 / 13.2)', () => {
       expect.objectContaining({ user_id: 5, kind: 'job_chat' }),
     ]));
     expect(rows.every((row) => row.user_id !== 4)).toBe(true);
+  });
+
+  test('unreadJobChatCounts groups unread job_chat rows by job', async () => {
+    Notification.findAll.mockResolvedValue([{ job_id: 8 }, { job_id: 8 }, { job_id: 9 }]);
+    const counts = await unreadJobChatCounts(1, [8, 9, 10]);
+    expect(counts.get(8)).toBe(2);
+    expect(counts.get(9)).toBe(1);
+    expect(counts.has(10)).toBe(false);
+    expect(Notification.findAll).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        user_id: 1, kind: 'job_chat', read_at: null,
+      }),
+    }));
   });
 
   test('markJobChatRead only updates unread Job Chat rows for that job', async () => {

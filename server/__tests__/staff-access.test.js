@@ -130,6 +130,17 @@ describe('staff view allowlist (requirement 1.5)', () => {
     expect(pub.value).toBeUndefined();
   });
 
+  test('toPublicStaffJob copies job_chat_unread for list badges', () => {
+    const pub = toPublicStaffJob({
+      id: 1,
+      title: 'Re-roof',
+      job_chat_unread: 3,
+      value: 12000,
+    });
+    expect(pub.job_chat_unread).toBe(3);
+    expect(pub.value).toBeUndefined();
+  });
+
   test('toPublicStaffJob copies invoice_paid without invoice amounts', () => {
     const pub = toPublicStaffJob({
       id: 1,
@@ -152,6 +163,14 @@ describe('staff view allowlist (requirement 1.5)', () => {
     });
     expect(pub.variations).toBeUndefined();
     expect(pub.value).toBeUndefined();
+  });
+
+  test('strips currency amounts from job materials notes', () => {
+    expect(toPublicStaffJob({
+      id: 1,
+      title: 'Re-roof',
+      materials: 'Tiles £45.00 / m² on van',
+    }).materials).toBe('Tiles / m² on van');
   });
 
   test('strips currency amounts from free text so task copy cannot leak a quote total', () => {

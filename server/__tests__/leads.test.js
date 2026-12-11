@@ -12,6 +12,10 @@ jest.mock('../db', () => ({
 jest.mock('../services/messenger', () => ({ ingestInbound: jest.fn() }));
 jest.mock('../services/pipeline', () => ({ logActivity: jest.fn() }));
 jest.mock('../customerDuplicates', () => ({ findEnquiryOwner: jest.fn() }));
+jest.mock('../recordDelete', () => ({
+  leadDeleteImpact: jest.fn(),
+  destroyLead: jest.fn(),
+}));
 jest.mock('../customerContacts', () => ({
   CONTACT_INCLUDE: [],
   applyPrimaryContacts: (c) => ({
@@ -59,6 +63,7 @@ const { __setUser } = require('../auth');
 const { ingestInbound } = require('../services/messenger');
 const { logActivity } = require('../services/pipeline');
 const { findEnquiryOwner } = require('../customerDuplicates');
+const { leadDeleteImpact, destroyLead } = require('../recordDelete');
 const contacts = require('../customerContacts');
 const leads = require('../routes/leads');
 
@@ -446,5 +451,64 @@ describe('PUT /api/leads/:id (requirement 3.4)', () => {
     expect(contacts.syncLinkedRecordsForLead).toHaveBeenCalledWith(1, {
       site_id: 12, phone_id: 3, email_id: 4,
     });
+  });
+});
+
+describe('DELETE /api/leads/:id', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    __setUser({ id: 1, role: 'ADMIN', name: 'Paul' });
+    destroyLead.mockResolvedValue();
+    leadDeleteImpact.mockResolvedValue({
+      blocked: false,
+      warning: 'Delete lead L-0001? The customer and any other leads stay.',
+    });
+  });
+
+  test('office cannot delete a lead', async () => {
+    __setUser({ id: 2, role: 'OFFICE', name: 'Lisa' });
+    const res = await request(app).delete('/api/leads/22');
+    expect(res.status).toBe(403);
+    expect(destroyLead).not.toHaveBeenCalled();
+  });
+
+  test('admin deletes one lead without touching the customer', async () => {
+    Lead.findByPk.mockResolvedValue({ id: 22, customer_id: 9, ref: 'L-0022' });
+    const res = await request(app).delete('/api/leads/22');
+    expect(res.status).toBe(200);
+    expect(destroyLead).toHaveBeenCalledWith(22);
+    expect(logActivity).toHaveBeenCalledWith(
+      9,
+      1,
+      'lead_deleted',
+      expect.stringMatching(/L-0022/),
+      'lead',
+      22,
+    );
+    expect(res.body.customer_id).toBe(9);
+  });
+
+  test('preview is admin only and reports a job block', async () => {
+    __setUser({ id: 2, role: 'OFFICE', name: 'Lisa' });
+    expect((await request(app).get('/api/leads/22/delete-preview')).status).toBe(403);
+
+    __setUser({ id: 1, role: 'ADMIN', name: 'Paul' });
+    Lead.findByPk.mockResolvedValue({ id: 22, customer_id: 9, ref: 'L-0022' });
+    leadDeleteImpact.mockResolvedValue({
+      blocked: true,
+      warning: 'This lead L-0022 has a job.',
+    });
+    const res = await request(app).get('/api/leads/22/delete-preview');
+    expect(res.status).toBe(200);
+    expect(res.body.blocked).toBe(true);
+  });
+
+  test('returns 409 when destroyLead blocks a job', async () => {
+    Lead.findByPk.mockResolvedValue({ id: 11, customer_id: 9, ref: 'L-0011' });
+    const err = Object.assign(new Error('This lead L-0011 has a job.'), { status: 409, code: 'lead_has_job' });
+    destroyLead.mockRejectedValue(err);
+    const res = await request(app).delete('/api/leads/11');
+    expect(res.status).toBe(409);
+    expect(logActivity).not.toHaveBeenCalled();
   });
 });

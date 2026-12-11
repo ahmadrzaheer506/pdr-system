@@ -1,8 +1,9 @@
 jest.mock('../models', () => ({
   Followup: { update: jest.fn(), create: jest.fn(), findAll: jest.fn(), count: jest.fn(), findByPk: jest.fn(), findOne: jest.fn() },
-  Quote: { findAll: jest.fn() },
+  Quote: { findAll: jest.fn(), findByPk: jest.fn() },
   Customer: { findByPk: jest.fn() },
   Message: { findOne: jest.fn() },
+  Job: { findOne: jest.fn() },
 }));
 jest.mock('../db', () => ({
   getSetting: jest.fn(),
@@ -23,15 +24,18 @@ jest.mock('../services/taskEngine', () => ({
 }));
 
 const { Op } = require('sequelize');
-const { Followup, Quote, Message, Customer } = require('../models');
+const { Followup, Quote, Message, Customer, Job } = require('../models');
+const { resolveLeadForCustomer } = require('../services/pipeline');
 const { getSetting } = require('../db');
 const { sendToCustomer } = require('../services/messenger');
 const { ensureQuoteFollowupTask, resolveQuoteFollowupTask } = require('../services/taskEngine');
 const {
   scheduleForQuote,
   stopFollowupsAfterInbound,
+  stopFollowupsForLeadQuotes,
   processDue,
   cancelPendingForQuote,
+  haltFollowupsReason,
   updateFollowupSchedule,
   cancelFollowup,
 } = require('../services/followups');
@@ -43,6 +47,9 @@ describe('quote follow-up engine (requirement 12.1)', () => {
     Followup.create.mockResolvedValue({});
     Followup.count.mockResolvedValue(0);
     Message.findOne.mockResolvedValue(null);
+    Job.findOne.mockResolvedValue(null);
+    Quote.findByPk.mockImplementation(async (id) => ({ id, status: 'sent' }));
+    resolveLeadForCustomer.mockResolvedValue(null);
   });
 
   test('schedules delays from quote sent_at and snapshots each step body', async () => {
@@ -296,6 +303,117 @@ describe('quote follow-up engine (requirement 12.1)', () => {
     expect(row.save).toHaveBeenCalled();
     expect(ensureQuoteFollowupTask).toHaveBeenCalled();
     expect(resolveQuoteFollowupTask).not.toHaveBeenCalled();
+  });
+
+  test('haltFollowupsReason stops Won, Lost, declined, replaced, expired and jobs', () => {
+    expect(haltFollowupsReason({ quoteStatus: 'sent', leadStage: 'WON' })).toBe('lead is WON');
+    expect(haltFollowupsReason({ quoteStatus: 'sent', leadStage: 'LOST' })).toBe('lead is LOST');
+    expect(haltFollowupsReason({ quoteStatus: 'sent', leadStage: 'UNSCHEDULED' })).toBe('lead is UNSCHEDULED');
+    expect(haltFollowupsReason({ quoteStatus: 'accepted' })).toBe('quote is accepted');
+    expect(haltFollowupsReason({ quoteStatus: 'declined' })).toBe('quote is declined');
+    expect(haltFollowupsReason({ quoteStatus: 'superseded' })).toBe('quote is superseded');
+    expect(haltFollowupsReason({ quoteStatus: 'expired' })).toBe('quote is expired');
+    expect(haltFollowupsReason({ quoteStatus: 'sent', hasJob: true })).toBe('quote has a job');
+    expect(haltFollowupsReason({ quoteStatus: 'sent', leadStage: 'QUOTED' })).toBeNull();
+    expect(haltFollowupsReason({
+      quoteStatus: 'sent',
+      leadStage: 'QUOTED',
+      customerStage: 'WON',
+    })).toBeNull();
+  });
+
+  test('processDue cancels every remaining step when the quote is already Won', async () => {
+    const row = {
+      quote_id: 4,
+      customer_id: 9,
+      step: 1,
+      channel: 'email',
+      body_template: 'Hi',
+      Quote: { id: 4, ref: 'Q-4', title: 'Roof', total: 1, status: 'sent', sent_at: new Date('2026-09-01'), lead_id: 40 },
+      Customer: { name: 'Dave', stage: 'QUOTED' },
+      save: jest.fn(),
+    };
+    Followup.findAll.mockResolvedValue([row]);
+    Followup.update.mockResolvedValue([3]);
+    resolveLeadForCustomer.mockResolvedValue({ id: 40, stage: 'WON' });
+
+    const sent = await processDue();
+    expect(sent).toBe(0);
+    expect(sendToCustomer).not.toHaveBeenCalled();
+    expect(Followup.update).toHaveBeenCalledWith(
+      { status: 'cancelled', stop_reason: 'lead is WON' },
+      { where: { quote_id: 4, status: 'pending' } }
+    );
+    expect(resolveQuoteFollowupTask).toHaveBeenCalledWith(4);
+    expect(row.save).not.toHaveBeenCalled();
+  });
+
+  test('processDue does not send after the quote was accepted between load and send', async () => {
+    const row = {
+      quote_id: 4,
+      customer_id: 9,
+      step: 1,
+      channel: 'email',
+      body_template: 'Hi',
+      Quote: { id: 4, ref: 'Q-4', title: 'Roof', total: 1, status: 'sent', sent_at: new Date('2026-09-01') },
+      Customer: { name: 'Dave', stage: 'QUOTED' },
+      save: jest.fn(),
+    };
+    Followup.findAll.mockResolvedValue([row]);
+    Followup.update.mockResolvedValue([2]);
+    Quote.findByPk.mockResolvedValue({ id: 4, status: 'accepted', lead_id: 40 });
+
+    const sent = await processDue();
+    expect(sent).toBe(0);
+    expect(sendToCustomer).not.toHaveBeenCalled();
+    expect(Followup.update).toHaveBeenCalledWith(
+      { status: 'cancelled', stop_reason: 'quote is accepted' },
+      { where: { quote_id: 4, status: 'pending' } }
+    );
+    expect(resolveQuoteFollowupTask).toHaveBeenCalledWith(4);
+  });
+
+  test('processDue cancels remaining steps for a declined or replaced quote, not only the due row', async () => {
+    const row = {
+      quote_id: 4,
+      customer_id: 9,
+      step: 2,
+      channel: 'email',
+      body_template: 'Hi',
+      Quote: { id: 4, ref: 'Q-4', title: 'Roof', total: 1, status: 'declined' },
+      Customer: { name: 'Dave' },
+      save: jest.fn(),
+    };
+    Followup.findAll.mockResolvedValue([row]);
+    Followup.update.mockResolvedValue([2]);
+
+    const sent = await processDue();
+    expect(sent).toBe(0);
+    expect(sendToCustomer).not.toHaveBeenCalled();
+    expect(Followup.update).toHaveBeenCalledWith(
+      { status: 'cancelled', stop_reason: 'quote is declined' },
+      { where: { quote_id: 4, status: 'pending' } }
+    );
+    expect(resolveQuoteFollowupTask).toHaveBeenCalledWith(4);
+  });
+
+  test('stopFollowupsForLeadQuotes cancels quotes on that enquiry only', async () => {
+    Quote.findAll.mockResolvedValue([{ id: 4, ref: 'Q-4' }, { id: 5, ref: 'Q-5' }]);
+    Followup.update.mockResolvedValue([1]);
+    const n = await stopFollowupsForLeadQuotes({
+      customerId: 9,
+      leadId: 40,
+      reason: 'lead is WON',
+    });
+    expect(n).toBe(2);
+    expect(Quote.findAll.mock.calls[0][0].where.customer_id).toBe(9);
+    expect(Quote.findAll.mock.calls[0][0].where[Op.or]).toEqual([
+      { lead_id: 40 },
+      { lead_id: null },
+    ]);
+    expect(Followup.update).toHaveBeenCalledTimes(2);
+    expect(resolveQuoteFollowupTask).toHaveBeenCalledWith(4);
+    expect(resolveQuoteFollowupTask).toHaveBeenCalledWith(5);
   });
 
   test('resolves the follow-up task when the last pending step is cancelled', async () => {

@@ -10,17 +10,26 @@ const { hashResetToken } = require('../passwordReset');
 const { issueResetEmail } = require('../passwordMail');
 const { logSecurityEvent, SECURITY_ACTIONS, nextTokenVersion } = require('../securityAudit');
 const avatars = require('../avatars');
+const { ROLES } = require('../roles');
 
 const router = express.Router();
 
+/**
+ * Session payload. Operatives never receive pay rates (requirement 1.8).
+ */
 function publicUser(row) {
   const {
     password_hash,
     password_reset_token,
     password_reset_expires,
     token_version,
+    hourly_cost,
+    cis_status,
     ...safe
-  } = row;
+  } = row || {};
+  if (row && row.role === ROLES.STAFF) {
+    delete safe.financials_restricted;
+  }
   return safe;
 }
 

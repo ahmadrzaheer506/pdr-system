@@ -337,7 +337,7 @@ export default function WhatsAppInbox() {
 
   return (
     <div className="flex h-[calc(100svh-5.75rem)] min-h-0 flex-col gap-3 sm:h-[calc(100dvh-7rem)] sm:gap-4">
-      <div className={`shrink-0 ${showChatPane ? 'hidden sm:block' : ''}`}>
+      <div className={`shrink-0 ${showChatPane ? 'hidden lg:block' : ''}`}>
         <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">Messages</h1>
         <p className="mt-1 hidden max-w-3xl text-sm text-slate-500 sm:block">
           WhatsApp, Facebook, SMS and email land here first. Convert a roofing enquiry to a lead. Staff and supplier chats stay off Lead Inbox.
@@ -346,7 +346,7 @@ export default function WhatsAppInbox() {
 
       <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <aside
-          className={`${showListPane ? 'flex' : 'hidden'} min-h-0 min-w-0 w-full flex-col sm:flex sm:w-[22rem] sm:shrink-0 sm:border-r sm:border-slate-100`}
+          className={`${showListPane ? 'flex' : 'hidden'} min-h-0 min-w-0 w-full flex-col lg:flex lg:w-[22rem] lg:shrink-0 lg:border-r lg:border-slate-100`}
         >
           <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-slate-100 p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {CHANNEL_FILTERS.map((item) => (
@@ -391,7 +391,7 @@ export default function WhatsAppInbox() {
                       }
                     }}
                     aria-pressed={active}
-                    className={`min-w-0 flex-1 whitespace-nowrap rounded-lg px-2 py-2 text-[11px] font-semibold transition sm:text-[12px] ${
+                    className={`shrink-0 rounded-lg px-2.5 py-2 text-[11px] font-semibold transition sm:text-[12px] ${
                       active ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200' : 'text-slate-500 hover:bg-slate-50'
                     }`}
                   >
@@ -469,10 +469,10 @@ export default function WhatsAppInbox() {
           </div>
         </aside>
 
-        <section className={`${showChatPane ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-1 flex-col bg-slate-50/60 sm:flex`}>
+        <section className={`${showChatPane ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-1 flex-col bg-slate-50/60 lg:flex`}>
           {!selectedId && disconnectedPanel}
           {!selectedId && channelConnected && (
-            <div className="hidden flex-1 flex-col items-center justify-center gap-2 px-6 text-center sm:flex">
+            <div className="hidden flex-1 flex-col items-center justify-center gap-2 px-6 text-center lg:flex">
               <MessageCircle className="text-slate-300" size={36} />
               <p className="text-sm font-medium text-slate-600">Select a chat</p>
               <p className="max-w-sm text-xs text-slate-400">Messages wait here until you convert an enquiry to a lead.</p>
@@ -481,12 +481,12 @@ export default function WhatsAppInbox() {
           {selectedId && detailLoading && !detail && <PageLoading />}
           {selectedId && thread && (
             <>
-              <header className="flex shrink-0 flex-col gap-3 border-b border-slate-200 bg-white px-3 py-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:px-4">
+              <header className="flex shrink-0 flex-col gap-3 border-b border-slate-200 bg-white px-3 py-3 sm:px-4">
                 <div className="flex min-w-0 items-start gap-2">
                   <button
                     type="button"
                     onClick={closeThread}
-                    className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 sm:hidden"
+                    className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 lg:hidden"
                     aria-label="Back to chats"
                   >
                     <ArrowLeft size={18} />
@@ -507,19 +507,19 @@ export default function WhatsAppInbox() {
                   )}
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                <div className="flex min-w-0 flex-wrap items-stretch gap-2">
                   {thread.status === 'pending' && (
                     <>
                       <button
                         type="button"
-                        className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 sm:min-h-0 sm:flex-none"
+                        className="inline-flex min-h-11 min-w-[9.5rem] flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
                         onClick={() => setConvertOpen(true)}
                       >
                         <Inbox size={14} /> Convert to lead
                       </button>
                       <button
                         type="button"
-                        className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 sm:min-h-0 sm:flex-none"
+                        className="inline-flex min-h-11 min-w-[9.5rem] flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
                         onClick={ignore}
                         disabled={busy === 'ignore'}
                         aria-label="Mark as not a lead"
@@ -530,7 +530,7 @@ export default function WhatsAppInbox() {
                   )}
                   {thread.status === 'converted' && thread.customer_id && (
                     <Link
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-navy-900 px-3 py-2 text-xs font-semibold text-white"
+                      className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-navy-900 px-3 py-2.5 text-xs font-semibold text-white sm:flex-none"
                       to={`/leads/${thread.customer_id}?from=messages${thread.lead_id ? `&lead=${thread.lead_id}` : ''}`}
                     >
                       Open lead <ArrowRight size={14} />
@@ -539,7 +539,7 @@ export default function WhatsAppInbox() {
                   {thread.status === 'ignored' && (
                     <button
                       type="button"
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                      className="inline-flex min-h-11 min-w-[9.5rem] flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
                       onClick={restore}
                       disabled={busy === 'restore'}
                     >

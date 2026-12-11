@@ -75,6 +75,15 @@ describe('timesheet labour-cost restriction (requirement 1.6)', () => {
     ts.rejectShift.mockResolvedValue({ ok: true });
   });
 
+  test('STAFF cannot load office timesheets or costing', async () => {
+    __setUser({ id: 3, role: 'STAFF', name: 'Jamie' });
+    expect((await request(app).get('/api/timesheets')).status).toBe(403);
+    expect((await request(app).get('/api/timesheets/costing')).status).toBe(403);
+    expect((await request(app).get('/api/timesheets/totals')).status).toBe(403);
+    expect(ts.listTimesheets).not.toHaveBeenCalled();
+    expect(ts.jobCosting).not.toHaveBeenCalled();
+  });
+
   test('restricted OFFICE is 403 on /costing', async () => {
     __setUser({ id: 2, role: 'OFFICE', financials_restricted: true, name: 'Lisa' });
     const res = await request(app).get('/api/timesheets/costing');

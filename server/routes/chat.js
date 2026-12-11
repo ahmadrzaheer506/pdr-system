@@ -2,8 +2,10 @@ const express = require('express');
 const { Op } = require('sequelize');
 const { TeamMessage, User } = require('../models');
 const { requireAuth, asyncHandler } = require('../auth');
+const { ROLES } = require('../roles');
 const { plain } = require('../db');
 const { safeNotify, notifyUsers } = require('../notifications');
+const { stripStaffFinancialText } = require('../staffView');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -20,6 +22,9 @@ router.get('/', asyncHandler(async (req, res) => {
     o.color = o.User?.color;
     o.role = o.User?.role;
     delete o.User;
+    if (req.user.role === ROLES.STAFF && typeof o.body === 'string') {
+      o.body = stripStaffFinancialText(o.body);
+    }
     return o;
   });
   res.json({ messages });

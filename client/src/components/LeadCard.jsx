@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Phone, Mail, MessageCircle, Facebook, Edit3, Calendar, Clock, ArrowUpRight, Check,
+  Phone, Mail, MessageCircle, Facebook, Edit3, Calendar, Clock, ArrowUpRight, Check, Trash2,
 } from 'lucide-react';
 import { fmtTimeAgo } from '../lib/api';
 import { leadPath } from '../lib/customerRoutes.js';
@@ -75,6 +75,7 @@ export default function LeadCard({
   from = 'inbox',
   onBookVisit,
   onMarkActioned,
+  onDelete,
 }) {
   const style = SOURCE_STYLE[lead.source] || FALLBACK_STYLE;
   const Icon = SOURCE_ICON[lead.source] || Edit3;
@@ -82,10 +83,11 @@ export default function LeadCard({
   const isNew = lead.status === 'NEW';
   const canBook = Boolean(onBookVisit && lead.customer_id);
   const canAction = Boolean(isNew && onMarkActioned);
-  const actionCount = Number(Boolean(href)) + Number(canBook) + Number(canAction);
+  const canDelete = Boolean(onDelete);
+  const actionCount = Number(Boolean(href)) + Number(canBook) + Number(canAction) + Number(canDelete);
   const showActions = actionCount > 0;
   const preview = lead.message || lead.subject || '';
-  const actionGrid = actionCount === 3 ? 'grid-cols-3' : actionCount === 2 ? 'grid-cols-2' : 'grid-cols-1';
+  const actionGrid = actionCount >= 3 ? 'grid-cols-3' : actionCount === 2 ? 'grid-cols-2' : 'grid-cols-1';
   const actionBtn = 'inline-flex min-h-9 min-w-0 w-full items-center justify-center gap-1 rounded-xl px-1.5 py-1.5 text-center text-[11px] font-semibold leading-tight sm:h-9 sm:w-auto sm:gap-1.5 sm:px-3 sm:text-xs sm:whitespace-nowrap';
 
   return (
@@ -169,6 +171,16 @@ export default function LeadCard({
             >
               <Check size={14} strokeWidth={2.4} className="shrink-0" />
               Mark actioned
+            </button>
+          ) : null}
+          {canDelete ? (
+            <button
+              type="button"
+              onClick={() => onDelete(lead)}
+              className={`${actionBtn} bg-white font-medium text-rose-600 ring-1 ring-rose-200 hover:bg-rose-50`}
+            >
+              <Trash2 size={13} className="shrink-0" />
+              Delete lead
             </button>
           ) : null}
         </div>

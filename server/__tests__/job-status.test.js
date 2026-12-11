@@ -28,6 +28,19 @@ describe('canUnscheduleJob', () => {
   });
 });
 
+const { isOpenJobStatus } = require('../jobStatus');
+
+describe('isOpenJobStatus', () => {
+  test('treats booked and live jobs as still to finish', () => {
+    expect(isOpenJobStatus('PENDING')).toBe(true);
+    expect(isOpenJobStatus('SCHEDULED')).toBe(true);
+    expect(isOpenJobStatus('IN_PROGRESS')).toBe(true);
+    expect(isOpenJobStatus('COMPLETED')).toBe(false);
+    expect(isOpenJobStatus('INVOICED')).toBe(false);
+    expect(isOpenJobStatus('PAID')).toBe(false);
+  });
+});
+
 const { parseJobPriority, JOB_PRIORITIES } = require('../jobStatus');
 
 describe('parseJobPriority', () => {
