@@ -5,6 +5,7 @@ import { formatSite, PHONE_TYPES, EMAIL_TYPES, typeLabel, primaryOf, emailFormat
 import { duplicateFromError } from '../lib/duplicates';
 import DuplicateCustomerNotice from './DuplicateCustomerNotice.jsx';
 import SelectMenu from './SelectMenu.jsx';
+import AddressAutocomplete from './AddressAutocomplete.jsx';
 
 function hintParts(...parts) {
   return parts.filter(Boolean).join(' · ') || undefined;
@@ -84,6 +85,7 @@ export default function ContactPickers({
   const [duplicate, setDuplicate] = useState(null);
   const [draft, setDraft] = useState({
     address: '',
+    postcode: '',
     phone: '',
     phone_type: 'mobile',
     email: '',
@@ -94,7 +96,7 @@ export default function ContactPickers({
     setAdded({ sites: [], phones: [], emails: [] });
     setAdding({ site: false, phone: false, email: false });
     setDuplicate(null);
-    setDraft({ address: '', phone: '', phone_type: 'mobile', email: '', email_type: 'personal' });
+    setDraft({ address: '', postcode: '', phone: '', phone_type: 'mobile', email: '', email_type: 'personal' });
   }, [ownerId]);
 
   const sites = mergeList(customer?.sites, added.sites);
@@ -134,11 +136,14 @@ export default function ContactPickers({
     setSaving(true);
     setDuplicate(null);
     try {
-      const res = await api.post(`/customers/${ownerId}/sites`, { address });
+      const res = await api.post(`/customers/${ownerId}/sites`, {
+        address,
+        ...(draft.postcode?.trim() ? { postcode: draft.postcode.trim() } : {}),
+      });
       const site = res.site;
       setAdded((prev) => ({ ...prev, sites: [...prev.sites, site] }));
       set('site_id', site.id);
-      setDraft((d) => ({ ...d, address: '' }));
+      setDraft((d) => ({ ...d, address: '', postcode: '' }));
       closeAdd('site');
       onCustomerChanged?.();
     } catch (err) {
@@ -215,13 +220,21 @@ export default function ContactPickers({
       />
       {adding.site ? (
         <AddPanel onCancel={() => closeAdd('site')} saving={saving} saveLabel="Save site" onSave={saveSite}>
-          <input
+          <AddressAutocomplete
             id={`${idPrefix}-new-site`}
             className="input"
-            placeholder="Address"
             value={draft.address}
-            onChange={(e) => setDraft((d) => ({ ...d, address: e.target.value }))}
             aria-label="New site address"
+            onChange={(address) => setDraft((d) => ({
+              ...d,
+              address,
+              postcode: address ? d.postcode : '',
+            }))}
+            onPlace={(place) => setDraft((d) => ({
+              ...d,
+              address: place.address,
+              postcode: place.postalCode || '',
+            }))}
           />
         </AddPanel>
       ) : null}

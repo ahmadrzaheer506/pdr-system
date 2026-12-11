@@ -29,9 +29,10 @@ export default function SelectMenu({
   const buttonRef = useRef(null);
   const menuRef = useRef(null);
   const [coords, setCoords] = useState(null);
-  const current = options.find((opt) => sameValue(opt.value, value)) || options[0];
+  const selectable = options.filter((opt) => !opt.divider);
+  const current = selectable.find((opt) => sameValue(opt.value, value)) || selectable[0];
   const compact = size === 'sm';
-  const detailed = Boolean(multiline || options.some((opt) => opt.hint));
+  const detailed = Boolean(multiline || selectable.some((opt) => opt.hint || opt.Icon));
 
   const place = () => {
     const btn = buttonRef.current;
@@ -131,7 +132,7 @@ export default function SelectMenu({
           ref={menuRef}
           role="listbox"
           aria-label={label}
-          className="overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
+          className="overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-xl shadow-slate-900/10"
           style={{
             position: 'fixed',
             top: coords.top,
@@ -143,8 +144,19 @@ export default function SelectMenu({
             overflowY: 'auto',
           }}
         >
-          {options.map((opt) => {
+          {options.map((opt, index) => {
+            if (opt.divider) {
+              return (
+                <li
+                  key={`divider-${index}`}
+                  role="separator"
+                  data-testid="select-menu-divider"
+                  className="my-1 border-t border-slate-200"
+                />
+              );
+            }
             const selected = sameValue(opt.value, value);
+            const Icon = opt.Icon;
             return (
               <li key={String(opt.value)} role="presentation">
                 <button
@@ -152,8 +164,8 @@ export default function SelectMenu({
                   role="option"
                   data-value={String(opt.value)}
                   aria-selected={selected}
-                  className={`flex w-full items-start justify-between gap-3 text-left ${
-                    compact ? 'px-2 py-1.5 text-xs' : 'px-3 py-2 text-sm'
+                  className={`flex w-full items-start gap-3 rounded-lg text-left ${
+                    compact ? 'px-2 py-1.5 text-xs' : 'px-2.5 py-2 text-sm'
                   } ${
                     selected ? 'bg-slate-50 font-medium text-slate-900' : 'text-slate-600 hover:bg-slate-50'
                   }`}
@@ -162,10 +174,19 @@ export default function SelectMenu({
                     setOpen(false);
                   }}
                 >
-                  <span className="min-w-0">
+                  {Icon ? (
+                    <span
+                      className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                        selected ? 'bg-white text-brand-500 ring-1 ring-slate-200' : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      <Icon size={15} aria-hidden="true" />
+                    </span>
+                  ) : null}
+                  <span className="min-w-0 flex-1">
                     <span className="block whitespace-normal break-words">{opt.label}</span>
                     {opt.hint ? (
-                      <span className="mt-0.5 block text-[11px] font-normal text-slate-400">{opt.hint}</span>
+                      <span className="mt-0.5 block text-[11px] font-normal leading-snug text-slate-400">{opt.hint}</span>
                     ) : null}
                   </span>
                   {selected ? <Check size={14} className="mt-0.5 shrink-0 text-brand-500" /> : <span className="w-3.5 shrink-0" />}

@@ -336,6 +336,27 @@ describe('Timesheets review (requirement 9.4)', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent(/ridge to finish tomorrow/i);
   });
 
+  it('opens a compact edit timesheet dialog with site photo and notes', async () => {
+    reviewRows = [
+      {
+        id: 1, status: 'completed', labour_cost: 196, worked_minutes: 480, user_name: 'Liam', color: '#000',
+        work_date: '2026-09-21', clock_in: '2026-09-21T08:00:00', clock_out: '2026-09-21T16:00:00', job_title: 'Re-roof',
+        notes: 'test',
+        photo_file: 'shift-3-1.jpg',
+      },
+    ];
+    const user = userEvent.setup();
+    render(<Timesheets />);
+    await user.click(await screen.findByRole('button', { name: /review & approve/i }));
+    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    expect(screen.getByRole('heading', { name: /edit timesheet/i })).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toHaveTextContent(/liam/i);
+    expect(screen.getByRole('dialog')).toHaveTextContent(/site photo/i);
+    expect(screen.getByLabelText(/^notes$/i)).toHaveValue('test');
+    expect(screen.getByLabelText(/^reason for the change$/i)).toBeRequired();
+    expect(screen.getByRole('button', { name: /save changes/i })).toBeInTheDocument();
+  });
+
   it('filters the table and CSV by status and staff', async () => {
     reviewRows = [
       {

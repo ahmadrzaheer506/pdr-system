@@ -2,6 +2,7 @@ import React from 'react';
 import { Mail, MapPin, Phone, User } from 'lucide-react';
 import CustomerTypeFields from './CustomerTypeFields.jsx';
 import SelectMenu from './SelectMenu.jsx';
+import AddressAutocomplete from './AddressAutocomplete.jsx';
 import { PHONE_TYPES, EMAIL_TYPES, emailFormatError } from '../lib/contacts';
 
 export const EMPTY_CUSTOMER_FORM = {
@@ -11,6 +12,7 @@ export const EMPTY_CUSTOMER_FORM = {
   email: '',
   email_type: 'personal',
   address: '',
+  postcode: '',
   customer_type: 'domestic',
   company_name: '',
   vat_number: '',
@@ -95,7 +97,17 @@ export default function CustomerCreateFields({ form, onChange, idPrefix }) {
         </TypeField>
       </div>
       <Field icon={MapPin} label="Address" htmlFor={`${idPrefix}-address`}>
-        <input id={`${idPrefix}-address`} className="input bg-white" value={form.address} onChange={set('address')} />
+        <AddressAutocomplete
+          id={`${idPrefix}-address`}
+          className="input bg-white"
+          value={form.address}
+          onChange={(address) => onChange({ ...form, address, postcode: address ? form.postcode : '' })}
+          onPlace={(place) => onChange({
+            ...form,
+            address: place.address,
+            postcode: place.postalCode || '',
+          })}
+        />
       </Field>
     </div>
   );
