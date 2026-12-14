@@ -41,3 +41,10 @@ export function canAdvanceJobStatus(from, to) {
 export function canUnscheduleJob(status) {
   return status === 'SCHEDULED' || status === 'IN_PROGRESS';
 }
+
+/** Not finished or billed — staff still need these on My Jobs after the booked day. */
+export const OPEN_JOB_STATUSES = Object.freeze(['PENDING', 'SCHEDULED', 'IN_PROGRESS']);
+
+export function isOpenJobStatus(status) {
+  return OPEN_JOB_STATUSES.includes(status);
+}

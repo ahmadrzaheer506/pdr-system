@@ -1,5 +1,6 @@
 import React from 'react';
 import { Avatar, PriorityBadge, HoverTooltip, avatarUrl } from './ui.jsx';
+import ChatUnreadBadge from './ChatUnreadBadge.jsx';
 import {
   startOfWeekMonday, localIsoDate, jobOnDate, crewForDate,
   holidaysOnDate, bookingsFromJobs, staffDayFlags, crewConflictLabel, jobConflictCaption,
@@ -20,7 +21,10 @@ export function JobChip({ job, dateIso, onJobClick, holidays = [], bookings = []
   return (
     <HoverTooltip text={jobCardHoverText(job)} className="block w-full min-w-0">
       <button type="button" onClick={() => onJobClick?.(job.id, dateIso)} className="block w-full min-w-0 overflow-hidden text-left bg-slate-100 hover:bg-slate-200 rounded-md px-2 py-1.5 transition-colors">
-      <div className="text-xs font-medium text-slate-800 truncate">{job.title}</div>
+      <div className="flex items-center gap-1">
+        <div className="min-w-0 flex-1 truncate text-xs font-medium text-slate-800">{job.title}</div>
+        <ChatUnreadBadge count={job.job_chat_unread} size="sm" />
+      </div>
       <div className="text-[10px] text-slate-500 truncate">{job.customer_name}</div>
       {job.priority !== 'normal' ? (
         <div className="mt-1 flex justify-end">

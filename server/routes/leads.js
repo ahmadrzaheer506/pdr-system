@@ -1,6 +1,6 @@
 const express = require('express');
 const { Lead, Customer } = require('../models');
-const { requireAuth, requireOffice, asyncHandler } = require('../auth');
+const { requireAuth, requireOffice, requireAdmin, asyncHandler } = require('../auth');
 const { ingestInbound } = require('../services/messenger');
 const { logActivity } = require('../services/pipeline');
 const { plain } = require('../db');
@@ -8,6 +8,7 @@ const contacts = require('../customerContacts');
 const { findEnquiryOwner } = require('../customerDuplicates');
 const { resolveCustomerType, typeFields } = require('../customerType');
 const { buildLeadListWhere, inboxTabCounts } = require('../leadFilters');
+const { leadDeleteImpact, destroyLead } = require('../recordDelete');
 
 const router = express.Router();
 router.use(requireAuth, requireOffice);
@@ -181,6 +182,33 @@ router.put('/:id', asyncHandler(async (req, res) => {
     });
   }
   res.json({ ok: true });
+}));
+
+router.get('/:id/delete-preview', requireAdmin, asyncHandler(async (req, res) => {
+  const lead = await Lead.findByPk(req.params.id);
+  if (!lead) return res.status(404).json({ error: 'Lead not found' });
+  const impact = await leadDeleteImpact(lead);
+  res.json(impact);
+}));
+
+router.delete('/:id', requireAdmin, asyncHandler(async (req, res) => {
+  const lead = await Lead.findByPk(req.params.id);
+  if (!lead) return res.status(404).json({ error: 'Lead not found' });
+  try {
+    await destroyLead(lead.id);
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message, code: err.code || null });
+    throw err;
+  }
+  await logActivity(
+    lead.customer_id,
+    req.user.id,
+    'lead_deleted',
+    `Lead ${lead.ref} deleted (duplicate or accidental)`,
+    'lead',
+    lead.id,
+  );
+  res.json({ ok: true, customer_id: lead.customer_id });
 }));
 
 module.exports = router;

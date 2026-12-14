@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Briefcase } from 'lucide-react';
 import { api, money, fmtDate } from '../lib/api';
 import { PageLoading, StatusBadge, PriorityBadge, EmptyState, useToast, Toast } from '../components/ui.jsx';
+import ChatUnreadBadge from '../components/ChatUnreadBadge.jsx';
 import ListFilterBar from '../components/ListFilterBar.jsx';
 import JobModal from '../components/JobModal.jsx';
 import { leadPath } from '../lib/customerRoutes.js';
@@ -60,11 +61,12 @@ function JobCard({ job, onOpen }) {
             {job.title}
           </button>
         </div>
-        <div className="shrink-0 text-right">
-          {hasValue ? <p className="text-sm font-semibold tabular-nums text-slate-900">{money(job.value)}</p> : null}
-          <div className={hasValue ? 'mt-1' : ''}>
-            <StatusBadge status={job.status} />
+        <div className="flex shrink-0 flex-col items-end gap-1.5">
+          <div className="flex items-center gap-1.5">
+            <ChatUnreadBadge count={job.job_chat_unread} />
+            {hasValue ? <p className="text-sm font-semibold tabular-nums text-slate-900">{money(job.value)}</p> : null}
           </div>
+          <StatusBadge status={job.status} />
         </div>
       </div>
       <p className="mt-2 text-sm text-slate-500">{job.address || 'No address'}</p>
@@ -182,9 +184,10 @@ export default function Jobs() {
                       <button
                         type="button"
                         onClick={() => setOpenJob(job.id)}
-                        className="text-left font-medium text-slate-800 hover:text-brand-600"
+                        className="inline-flex max-w-full items-center gap-2 text-left font-medium text-slate-800 hover:text-brand-600"
                       >
-                        {job.title}
+                        <span className="truncate">{job.title}</span>
+                        <ChatUnreadBadge count={job.job_chat_unread} />
                       </button>
                       {job.quote_ref ? (
                         <div className="mt-0.5 text-xs text-slate-400">From {job.quote_ref}</div>

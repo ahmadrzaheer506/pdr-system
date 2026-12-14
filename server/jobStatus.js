@@ -53,4 +53,14 @@ function canUnscheduleJob(status) {
   return status === 'SCHEDULED' || status === 'IN_PROGRESS';
 }
 
-module.exports = { JOB_STATUSES, JOB_STATUS_LABELS, JOB_PRIORITIES, parseJobPriority, canAdvanceJobStatus, canUnscheduleJob };
+/** Not finished or billed — staff still need these on My Jobs after the booked day. */
+const OPEN_JOB_STATUSES = Object.freeze(['PENDING', 'SCHEDULED', 'IN_PROGRESS']);
+
+function isOpenJobStatus(status) {
+  return OPEN_JOB_STATUSES.includes(status);
+}
+
+module.exports = {
+  JOB_STATUSES, JOB_STATUS_LABELS, JOB_PRIORITIES, OPEN_JOB_STATUSES,
+  parseJobPriority, canAdvanceJobStatus, canUnscheduleJob, isOpenJobStatus,
+};

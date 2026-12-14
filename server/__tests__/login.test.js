@@ -90,6 +90,28 @@ describe('POST /api/auth/login (requirement 1.2)', () => {
     expect(cookies.some((c) => /Max-Age=2592000/i.test(c))).toBe(true);
   });
 
+  test('STAFF login does not return pay rates (requirement 1.8)', async () => {
+    User.findOne.mockResolvedValue(stubUser({
+      id: 13,
+      name: 'Ryan Campbell',
+      email: 'test2@test.com',
+      role: 'STAFF',
+      hourly_cost: 24.5,
+      cis_status: 'net20',
+      financials_restricted: false,
+    }));
+    const res = await request(app).post('/api/auth/login').send({
+      email: 'test2@test.com',
+      password: 'password123',
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.user.role).toBe('STAFF');
+    expect(res.body.user.name).toBe('Ryan Campbell');
+    expect(res.body.user.hourly_cost).toBeUndefined();
+    expect(res.body.user.cis_status).toBeUndefined();
+    expect(res.body.user.financials_restricted).toBeUndefined();
+  });
+
   test('looks up email case-insensitively', async () => {
     User.findOne.mockResolvedValue(stubUser());
     await request(app).post('/api/auth/login').send({

@@ -8,7 +8,7 @@ jest.mock('../models', () => {
   return {
     sequelize: { transaction: jest.fn(async (fn) => fn({})) },
     Customer: stub(),
-    Lead: stub(),
+    Lead: { ...stub(), findByPk: jest.fn(), findOne: jest.fn() },
     Message: stub(),
     Quote: stub(),
     Job: stub(),
@@ -33,21 +33,33 @@ jest.mock('../models', () => {
     User: stub(),
     AiProposal: stub(),
     WhatsAppThread: stub(),
+    Followup: stub(),
   };
 });
 
+jest.mock('../services/followups', () => ({
+  cancelPendingForQuote: jest.fn(async () => 0),
+}));
+jest.mock('../services/taskEngine', () => ({
+  resolveQuoteFollowupTask: jest.fn(async () => {}),
+}));
+
+const { Op } = require('sequelize');
 const {
   customerDeleteWarning,
   staffDeleteWarning,
+  leadDeleteWarning,
   customerDeleteImpact,
   staffDeleteImpact,
+  leadDeleteImpact,
   destroyCustomer,
+  destroyLead,
   destroyStaffUser,
 } = require('../recordDelete');
 const {
   Lead, Message, Quote, Job, Invoice, Appointment, CustomerNote, CustomerFile,
   Customer, Task, TaskAssignee, AppointmentAssignee, JobAssignment, JobDayAssignment,
-  User, WhatsAppThread,
+  User, WhatsAppThread, Followup, StageHistory, Notification, CalendarSyncLink,
 } = require('../models');
 
 describe('delete warning copy', () => {
@@ -81,6 +93,24 @@ describe('delete warning copy', () => {
   test('staff warning when nothing is pending', () => {
     expect(staffDeleteWarning({ pending_tasks: 0, pending_visits: 0, pending_jobs: 0 }))
       .toBe('Are you sure you want to delete this user?');
+  });
+
+  test('lead warning keeps other leads and names only this enquiry', () => {
+    expect(leadDeleteWarning({
+      ref: 'L-0022', quotes: 1, jobs: 0, appointments: 0, remaining_leads: 1,
+    })).toMatch(/Delete lead L-0022/);
+    expect(leadDeleteWarning({
+      ref: 'L-0022', quotes: 1, jobs: 0, appointments: 0, remaining_leads: 1,
+    })).toMatch(/other leads stay/);
+    expect(leadDeleteWarning({
+      ref: 'L-0022', quotes: 1, jobs: 0, appointments: 0, remaining_leads: 1,
+    })).toMatch(/1 quote on this lead only/);
+    expect(leadDeleteWarning({
+      ref: 'L-0011', quotes: 0, jobs: 1, appointments: 0, remaining_leads: 1,
+    })).toMatch(/has a job/);
+    expect(leadDeleteWarning({
+      ref: 'L-0001', quotes: 0, jobs: 0, appointments: 0, remaining_leads: 0,
+    })).toMatch(/only lead on the customer/);
   });
 });
 
@@ -124,6 +154,23 @@ describe('staffDeleteImpact', () => {
   });
 });
 
+describe('leadDeleteImpact', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  test('counts only rows on this lead and whether a job blocks delete', async () => {
+    Lead.findByPk.mockResolvedValue({ id: 22, customer_id: 9, ref: 'L-0022' });
+    Quote.count.mockResolvedValue(1);
+    Job.count.mockResolvedValue(0);
+    Appointment.count.mockResolvedValue(0);
+    Lead.count.mockResolvedValue(1);
+    const impact = await leadDeleteImpact(22);
+    expect(impact.blocked).toBe(false);
+    expect(impact.remaining_leads).toBe(1);
+    expect(Quote.count).toHaveBeenCalledWith({ where: { lead_id: 22 } });
+    expect(Job.count).toHaveBeenCalledWith({ where: { lead_id: 22 } });
+  });
+});
+
 describe('destroy helpers', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -159,6 +206,39 @@ describe('destroy helpers', () => {
       }),
       expect.anything(),
     );
+  });
+
+  test('destroyLead removes that enquiry only and keeps the WhatsApp thread on the customer', async () => {
+    const { cancelPendingForQuote } = require('../services/followups');
+    Lead.findByPk.mockResolvedValue({ id: 22, customer_id: 9, ref: 'L-0022' });
+    Job.count.mockResolvedValue(0);
+    Quote.findAll.mockResolvedValue([{ id: 80 }]);
+    Appointment.findAll.mockResolvedValue([]);
+    Lead.findOne.mockResolvedValue({ id: 11, stage: 'QUOTED' });
+    await destroyLead(22);
+    expect(cancelPendingForQuote).toHaveBeenCalledWith(80, 'lead deleted');
+    expect(Followup.destroy).toHaveBeenCalled();
+    expect(Quote.destroy.mock.calls[0][0].where.id[Op.in]).toEqual([80]);
+    expect(Lead.destroy).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 22 } }));
+    expect(Customer.update).toHaveBeenCalledWith(
+      { stage: 'QUOTED' },
+      expect.objectContaining({ where: { id: 9 } }),
+    );
+    expect(WhatsAppThread.update).toHaveBeenCalledWith(
+      { lead_id: null },
+      expect.objectContaining({ where: { lead_id: 22 } }),
+    );
+    expect(Customer.destroy).not.toHaveBeenCalled();
+  });
+
+  test('destroyLead refuses when the enquiry already has a job', async () => {
+    Lead.findByPk.mockResolvedValue({ id: 11, customer_id: 9, ref: 'L-0011' });
+    Job.count.mockResolvedValue(1);
+    Quote.count.mockResolvedValue(0);
+    Appointment.count.mockResolvedValue(0);
+    Lead.count.mockResolvedValue(1);
+    await expect(destroyLead(11)).rejects.toMatchObject({ status: 409, code: 'lead_has_job' });
+    expect(Lead.destroy).not.toHaveBeenCalled();
   });
 
   test('destroyStaffUser unassigns work then deletes the user', async () => {

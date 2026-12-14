@@ -51,6 +51,7 @@ const REROOF = {
   priority: 'high',
   value: 4800,
   crew: 'Jamie Cole',
+  job_chat_unread: 3,
 };
 
 describe('office Jobs list', () => {
@@ -70,7 +71,7 @@ describe('office Jobs list', () => {
   it('renders a table of jobs with lead, crew, value and status', async () => {
     render(<MemoryRouter><Jobs /></MemoryRouter>);
     expect(await screen.findByRole('heading', { name: 'Jobs' })).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: 'Re-roof front slope' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /re-roof front slope/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'L-0001 - testdeveloper' })).toHaveAttribute(
       'href',
       '/leads/9?from=jobs&lead=40',
@@ -78,6 +79,7 @@ describe('office Jobs list', () => {
     expect(screen.getByText('Jamie Cole')).toBeInTheDocument();
     expect(screen.getByText('£4800')).toBeInTheDocument();
     expect(screen.getByText('From Q-2026-0001')).toBeInTheDocument();
+    expect(screen.getByLabelText(/3 unread job chat/i)).toBeInTheDocument();
     expect(api.get).toHaveBeenCalledWith(expect.stringMatching(/^\/jobs\?status=ALL/));
   });
 
@@ -102,7 +104,7 @@ describe('office Jobs list', () => {
   it('opens the job card from the table', async () => {
     const user = userEvent.setup();
     render(<MemoryRouter><Jobs /></MemoryRouter>);
-    await user.click(await screen.findByRole('button', { name: 'Re-roof front slope' }));
+    await user.click(await screen.findByRole('button', { name: /re-roof front slope/i }));
     expect(await screen.findByRole('dialog')).toHaveTextContent('Job 4');
   });
 

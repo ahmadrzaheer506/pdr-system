@@ -1,8 +1,9 @@
 jest.mock('../models', () => ({
   Followup: { update: jest.fn(), create: jest.fn(), findAll: jest.fn(), count: jest.fn(), findByPk: jest.fn(), findOne: jest.fn() },
-  Quote: { findAll: jest.fn() },
+  Quote: { findAll: jest.fn(), findByPk: jest.fn() },
   Customer: { findByPk: jest.fn() },
   Message: { findOne: jest.fn() },
+  Job: { findOne: jest.fn() },
 }));
 jest.mock('../db', () => ({
   getSetting: jest.fn(),
@@ -22,7 +23,7 @@ jest.mock('../services/taskEngine', () => ({
   resolveQuoteFollowupTask: jest.fn(),
 }));
 
-const { Followup, Message, Customer } = require('../models');
+const { Followup, Quote, Message, Customer, Job } = require('../models');
 const { getSetting } = require('../db');
 const { logActivity, setStage } = require('../services/pipeline');
 const { sendToCustomer } = require('../services/messenger');
@@ -65,6 +66,8 @@ describe('automatic WhatsApp follow-ups need WhatsApp permission', () => {
     delete process.env.WHATSAPP_TEMPLATE_FOLLOWUP;
     Followup.update.mockResolvedValue([0]);
     Message.findOne.mockResolvedValue(null);
+    Job.findOne.mockResolvedValue(null);
+    Quote.findByPk.mockImplementation(async (id) => ({ id, status: 'sent' }));
     Customer.findByPk.mockResolvedValue({ stage: 'QUOTED' });
     getSetting.mockResolvedValue({ enabled: true, email_subject: 'Re {ref}', steps: [] });
   });

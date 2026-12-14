@@ -9,6 +9,7 @@ import {
 import { missingRequiredSkills, crewHasDriver } from '../lib/skills';
 import CrewConflictModal from './CrewConflictModal.jsx';
 import { HoverTooltip } from './ui.jsx';
+import ChatUnreadBadge from './ChatUnreadBadge.jsx';
 
 function heading(iso) {
   const [year, month, day] = parseIsoDate(iso).split('-').map(Number);
@@ -84,7 +85,10 @@ function DayJobCard({ job, dateIso, staff, holidays, bookings, onJobClick, onCre
           onClick={() => onJobClick?.(job.id, dateIso)}
           className="block w-full text-left hover:bg-slate-200 rounded px-1 py-1 -mx-1"
         >
-          <div className="text-sm font-medium text-slate-800 truncate">{job.title}</div>
+          <div className="flex items-center gap-1.5">
+            <div className="min-w-0 flex-1 truncate text-sm font-medium text-slate-800">{job.title}</div>
+            <ChatUnreadBadge count={job.job_chat_unread} size="sm" />
+          </div>
           <div className="text-[11px] text-slate-500 truncate">{job.customer_name}</div>
         </button>
       </HoverTooltip>

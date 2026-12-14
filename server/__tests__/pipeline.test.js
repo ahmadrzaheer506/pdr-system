@@ -4,8 +4,12 @@ jest.mock('../models', () => ({
   Activity: { create: jest.fn() },
   StageHistory: { create: jest.fn() },
 }));
+jest.mock('../services/followups', () => ({
+  stopFollowupsForLeadQuotes: jest.fn(async () => 0),
+}));
 
 const { Customer, Lead, Activity, StageHistory } = require('../models');
+const { stopFollowupsForLeadQuotes } = require('../services/followups');
 const { STAGES, STAGE_LABELS, setStage, syncStageForCreatedJob, sumPipelineBoardTotals, canPromoteToScheduled } = require('../services/pipeline');
 
 describe('pipeline stages (requirement 4.1)', () => {
@@ -119,6 +123,27 @@ describe('setStage (requirement 4.2)', () => {
     expect(second.status).toBe('CONVERTED');
     expect(second.save).toHaveBeenCalled();
     expect(first.stage).toBe('LOST');
+    expect(stopFollowupsForLeadQuotes).toHaveBeenCalledWith({
+      customerId: 9,
+      leadId: 40,
+      reason: 'lead is LOST',
+    });
+    expect(stopFollowupsForLeadQuotes).toHaveBeenCalledWith({
+      customerId: 9,
+      leadId: 41,
+      reason: 'lead is UNSCHEDULED',
+    });
+  });
+
+  test('stops automatic quote follow-ups as soon as the enquiry is Won', async () => {
+    Customer.findByPk.mockResolvedValue({ id: 9, stage: 'QUOTED', save: jest.fn() });
+    Lead.findOne.mockResolvedValue({ id: 41, customer_id: 9, stage: 'QUOTED', save: jest.fn() });
+    await setStage(9, 'WON', 1, 'Customer confirmed', { leadId: 41 });
+    expect(stopFollowupsForLeadQuotes).toHaveBeenCalledWith({
+      customerId: 9,
+      leadId: 41,
+      reason: 'lead is WON',
+    });
   });
 });
 

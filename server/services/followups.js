@@ -2,7 +2,7 @@
 // Automatic quote follow-up engine (requirement 12.1).
 // ============================================================
 const { Op } = require('sequelize');
-const { Followup, Quote, Customer, Message } = require('../models');
+const { Followup, Quote, Customer, Message, Job } = require('../models');
 const { getSetting, money, plain } = require('../db');
 const { logActivity, setStage, resolveLeadForCustomer } = require('./pipeline');
 const { sendToCustomer } = require('./messenger');
@@ -14,12 +14,67 @@ function render(template, vars) {
   return String(template || '').replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined && vars[k] !== null ? vars[k] : ''));
 }
 
+/**
+ * Pipeline columns where chasing the quote no longer makes sense: the job
+ * was won, lost/closed, or has already moved onto the board.
+ */
+const HALT_FOLLOWUP_STAGES = new Set([
+  'WON',
+  'LOST',
+  'UNSCHEDULED',
+  'SCHEDULED',
+  'IN_PROGRESS',
+  'COMPLETED',
+  'INVOICED',
+  'PAID',
+]);
+
 async function cancelPendingForQuote(quoteId, reason) {
   const [n] = await Followup.update(
     { status: 'cancelled', stop_reason: reason },
     { where: { quote_id: quoteId, status: 'pending' } }
   );
   return n;
+}
+
+async function haltPendingFollowups(quoteId, reason) {
+  const n = await cancelPendingForQuote(quoteId, reason);
+  await resolveQuoteFollowupTask(quoteId);
+  return n;
+}
+
+/**
+ * Why an automatic chase must not go out. Quote status wins over pipeline
+ * stage so a still-open quote on a different enquiry is not blocked by the
+ * customer's denormalised stage.
+ */
+function haltFollowupsReason({ quoteStatus, leadStage, customerStage, hasJob } = {}) {
+  if (!quoteStatus) return 'quote is missing';
+  if (quoteStatus !== 'sent') return `quote is ${quoteStatus}`;
+  if (hasJob) return 'quote has a job';
+  if (leadStage && HALT_FOLLOWUP_STAGES.has(leadStage)) return `lead is ${leadStage}`;
+  if (!leadStage && customerStage && HALT_FOLLOWUP_STAGES.has(customerStage)) {
+    return `lead is ${customerStage}`;
+  }
+  return null;
+}
+
+/**
+ * Cancel remaining pending steps for every quote on this enquiry (and
+ * legacy rows with no lead_id) as soon as the pipeline leaves Quoted.
+ */
+async function stopFollowupsForLeadQuotes({ customerId, leadId, reason }) {
+  if (!customerId) return 0;
+  const where = { customer_id: customerId };
+  if (leadId != null && leadId !== '') {
+    where[Op.or] = [{ lead_id: Number(leadId) }, { lead_id: null }];
+  }
+  const quotes = await Quote.findAll({ where, attributes: ['id', 'ref'] });
+  let total = 0;
+  for (const q of quotes) {
+    total += await haltPendingFollowups(q.id, reason);
+  }
+  return total;
 }
 
 async function stopPendingForQuote(quoteId, reason) {
@@ -179,17 +234,38 @@ async function processDue() {
     },
     include: [
       { model: Quote, attributes: ['id', 'ref', 'title', 'total', 'status', 'sent_at', 'lead_id'] },
-      { model: Customer, attributes: ['name'] },
+      { model: Customer, attributes: ['name', 'stage'] },
     ],
   });
 
   let sent = 0;
   for (const f of due) {
-    const quoteStatus = f.Quote?.status;
-    if (quoteStatus !== 'sent') {
-      f.status = 'cancelled';
-      f.stop_reason = `quote is ${quoteStatus}`;
-      await f.save();
+    let lead = null;
+    try {
+      lead = await resolveLeadForCustomer(f.customer_id, f.Quote?.lead_id);
+    } catch (_) {
+      lead = null;
+    }
+    const job = f.Quote?.id
+      ? await Job.findOne({ where: { quote_id: f.Quote.id }, attributes: ['id'] })
+      : null;
+    let why = haltFollowupsReason({
+      quoteStatus: f.Quote?.status,
+      leadStage: lead?.stage || null,
+      customerStage: f.Customer?.stage,
+      hasJob: !!job,
+    });
+    if (!why && f.quote_id) {
+      const fresh = await Quote.findByPk(f.quote_id, { attributes: ['id', 'status', 'lead_id'] });
+      why = haltFollowupsReason({
+        quoteStatus: fresh?.status,
+        leadStage: lead?.stage || null,
+        customerStage: f.Customer?.stage,
+        hasJob: !!job,
+      });
+    }
+    if (why) {
+      await haltPendingFollowups(f.quote_id, why);
       continue;
     }
     const since = f.Quote?.sent_at || f.created_at;
@@ -286,6 +362,10 @@ module.exports = {
   processDue,
   render,
   cancelPendingForQuote,
+  haltFollowupsReason,
+  haltPendingFollowups,
+  stopFollowupsForLeadQuotes,
   stopFollowupsAfterInbound,
   resolveQuoteFollowupTask,
+  HALT_FOLLOWUP_STAGES,
 };

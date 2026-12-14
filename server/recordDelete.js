@@ -31,6 +31,7 @@ const {
   User,
   AiProposal,
   WhatsAppThread,
+  Followup,
 } = require('./models');
 
 const PENDING_JOB_STATUSES = Object.freeze(['PENDING', 'SCHEDULED', 'IN_PROGRESS']);
@@ -99,6 +100,158 @@ async function customerDeleteImpact(customerId) {
   ]);
   const counts = { leads, messages, quotes, jobs, invoices, appointments, notes, files };
   return { ...counts, warning: customerDeleteWarning(counts) };
+}
+
+function leadDeleteWarning(counts) {
+  const label = counts.ref ? `lead ${counts.ref}` : 'this lead';
+  if (counts.jobs > 0) {
+    return `This ${label} has a job. Keep the lead so that job stays on the pipeline, or deal with the job first. Other leads on this customer are not affected.`;
+  }
+  const sentences = [`Delete ${label}? The customer and any other leads stay.`];
+  const related = [];
+  if (counts.quotes > 0) related.push(noun(counts.quotes, 'quote', 'quotes'));
+  if (counts.appointments > 0) related.push(noun(counts.appointments, 'site visit', 'site visits'));
+  if (related.length) {
+    sentences.push(`This also deletes ${related.join(' and ')} on this lead only.`);
+  }
+  if (Number(counts.remaining_leads) === 0) {
+    sentences.push('This is the only lead on the customer. They will leave the pipeline until a new enquiry is logged.');
+  }
+  sentences.push('This cannot be undone.');
+  return sentences.join(' ');
+}
+
+async function leadDeleteImpact(leadOrId) {
+  const lead = typeof leadOrId === 'object' && leadOrId
+    ? leadOrId
+    : await Lead.findByPk(leadOrId);
+  if (!lead) return null;
+  const id = Number(lead.id);
+  const [quotes, jobs, appointments, remaining_leads] = await Promise.all([
+    Quote.count({ where: { lead_id: id } }),
+    Job.count({ where: { lead_id: id } }),
+    Appointment.count({ where: { lead_id: id } }),
+    Lead.count({ where: { customer_id: lead.customer_id, id: { [Op.ne]: id } } }),
+  ]);
+  const counts = {
+    lead_id: id,
+    customer_id: lead.customer_id,
+    ref: lead.ref || null,
+    quotes,
+    jobs,
+    appointments,
+    remaining_leads,
+    blocked: jobs > 0,
+  };
+  return { ...counts, warning: leadDeleteWarning(counts) };
+}
+
+async function destroyLead(leadId, { transaction } = {}) {
+  const lead = await Lead.findByPk(leadId);
+  if (!lead) {
+    const err = new Error('Lead not found');
+    err.status = 404;
+    throw err;
+  }
+  const jobs = await Job.count({ where: { lead_id: lead.id } });
+  if (jobs > 0) {
+    const impact = await leadDeleteImpact(lead);
+    const err = new Error(impact.warning);
+    err.status = 409;
+    err.code = 'lead_has_job';
+    throw err;
+  }
+
+  const run = async (t) => {
+    const stillJobs = await Job.count({ where: { lead_id: lead.id }, transaction: t });
+    if (stillJobs > 0) {
+      const impact = await leadDeleteImpact(lead);
+      const err = new Error(impact.warning);
+      err.status = 409;
+      err.code = 'lead_has_job';
+      throw err;
+    }
+    const id = Number(lead.id);
+    const [quoteRows, appointmentRows] = await Promise.all([
+      Quote.findAll({ where: { lead_id: id }, attributes: ['id'], transaction: t }),
+      Appointment.findAll({ where: { lead_id: id }, attributes: ['id'], transaction: t }),
+    ]);
+    const quoteIds = uniqueIds(quoteRows);
+    const appointmentIds = uniqueIds(appointmentRows);
+
+    const { cancelPendingForQuote } = require('./services/followups');
+    const { resolveQuoteFollowupTask } = require('./services/taskEngine');
+    for (const quoteId of quoteIds) {
+      await cancelPendingForQuote(quoteId, 'lead deleted');
+      await resolveQuoteFollowupTask(quoteId);
+    }
+    if (quoteIds.length) {
+      await Followup.destroy({ where: { quote_id: { [Op.in]: quoteIds } }, transaction: t });
+      await Quote.update(
+        { revised_from_id: null },
+        { where: { revised_from_id: { [Op.in]: quoteIds } }, transaction: t },
+      );
+    }
+
+    const entityOr = [
+      { entity_type: 'lead', entity_id: id },
+      quoteIds.length ? { entity_type: 'quote', entity_id: { [Op.in]: quoteIds } } : null,
+      appointmentIds.length ? { entity_type: 'appointment', entity_id: { [Op.in]: appointmentIds } } : null,
+    ].filter(Boolean);
+    await Task.destroy({ where: { [Op.or]: entityOr }, transaction: t });
+    await Notification.destroy({
+      where: {
+        [Op.or]: [
+          { entity_type: 'lead', entity_id: id },
+          ...(quoteIds.length ? [{ entity_type: 'quote', entity_id: { [Op.in]: quoteIds } }] : []),
+          ...(appointmentIds.length ? [{ entity_type: 'appointment', entity_id: { [Op.in]: appointmentIds } }] : []),
+        ],
+      },
+      transaction: t,
+    });
+
+    if (appointmentIds.length) {
+      await CalendarSyncLink.destroy({
+        where: { entity_type: 'appointment', entity_id: { [Op.in]: appointmentIds } },
+        transaction: t,
+      });
+      await AppointmentAssignee.destroy({
+        where: { appointment_id: { [Op.in]: appointmentIds } },
+        transaction: t,
+      });
+      await Appointment.destroy({ where: { id: { [Op.in]: appointmentIds } }, transaction: t });
+    }
+
+    if (quoteIds.length) {
+      await Quote.destroy({ where: { id: { [Op.in]: quoteIds } }, transaction: t });
+    }
+
+    await StageHistory.destroy({ where: { lead_id: id }, transaction: t });
+    await CustomerNote.update({ lead_id: null }, { where: { lead_id: id }, transaction: t });
+    await CustomerFile.update({ lead_id: null }, { where: { lead_id: id }, transaction: t });
+    await WhatsAppThread.update(
+      { lead_id: null },
+      { where: { lead_id: id }, transaction: t },
+    );
+
+    await Lead.update(CONTACT_NULL, { where: { id }, transaction: t });
+    await Lead.destroy({ where: { id }, transaction: t });
+
+    const remaining = await Lead.findOne({
+      where: { customer_id: lead.customer_id },
+      order: [['id', 'DESC']],
+      transaction: t,
+    });
+    if (remaining) {
+      await Customer.update(
+        { stage: remaining.stage },
+        { where: { id: lead.customer_id }, transaction: t },
+      );
+    }
+  };
+
+  if (transaction) return run(transaction);
+  return sequelize.transaction(run);
 }
 
 async function idsForCustomer(customerId, Model) {
@@ -274,8 +427,11 @@ module.exports = {
   PENDING_JOB_STATUSES,
   customerDeleteWarning,
   staffDeleteWarning,
+  leadDeleteWarning,
   customerDeleteImpact,
   staffDeleteImpact,
+  leadDeleteImpact,
   destroyCustomer,
+  destroyLead,
   destroyStaffUser,
 };

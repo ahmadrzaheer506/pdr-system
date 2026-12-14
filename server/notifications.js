@@ -283,6 +283,38 @@ async function markJobChatRead(userId, jobId) {
   }
 }
 
+/**
+ * Unread Job Chat counts for the signed-in user, keyed by job id.
+ * Used on job lists so office and crew can see which jobs have new messages.
+ */
+async function unreadJobChatCounts(userId, jobIds) {
+  const uid = Number(userId);
+  const ids = [...new Set((Array.isArray(jobIds) ? jobIds : [])
+    .map(Number)
+    .filter((id) => Number.isInteger(id) && id > 0))];
+  const counts = new Map();
+  if (!Number.isInteger(uid) || uid <= 0 || !ids.length) return counts;
+  try {
+    const rows = await Notification.findAll({
+      where: {
+        user_id: uid,
+        kind: 'job_chat',
+        job_id: { [Op.in]: ids },
+        read_at: null,
+      },
+      attributes: ['job_id'],
+    });
+    for (const row of rows) {
+      const jid = Number(row.job_id);
+      if (!Number.isInteger(jid) || jid <= 0) continue;
+      counts.set(jid, (counts.get(jid) || 0) + 1);
+    }
+  } catch (err) {
+    console.error('[notify] unread job chat counts', err.message);
+  }
+  return counts;
+}
+
 module.exports = {
   KINDS,
   KIND_TITLES,
@@ -297,4 +329,5 @@ module.exports = {
   safeNotify,
   notifyJobChatMessage,
   markJobChatRead,
+  unreadJobChatCounts,
 };

@@ -63,6 +63,16 @@ describe('LeadCard', () => {
     expect(screen.getByRole('link', { name: 'L-0002 - Dave Whitfield' })).toBeInTheDocument();
   });
 
+  it('only shows Delete lead when the parent asks for it', async () => {
+    const user = userEvent.setup();
+    const onDelete = vi.fn();
+    renderCard();
+    expect(screen.queryByRole('button', { name: /delete lead/i })).toBeNull();
+    renderCard({ onDelete });
+    await user.click(screen.getByRole('button', { name: /delete lead/i }));
+    expect(onDelete).toHaveBeenCalledWith(lead);
+  });
+
   it('shows Won and Lost instead of Converted and Closed', () => {
     const won = render(
       <MemoryRouter>

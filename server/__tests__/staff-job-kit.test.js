@@ -25,7 +25,7 @@ jest.mock('../models', () => ({
   JobMaterialLine: { findAll: jest.fn(), findOne: jest.fn(), create: jest.fn(), max: jest.fn() },
   JobChecklistItem: { findAll: jest.fn(), findOne: jest.fn(), create: jest.fn(), max: jest.fn() },
   JobFile: { findAll: jest.fn().mockResolvedValue([]), findOne: jest.fn(), create: jest.fn() },
-  Notification: { bulkCreate: jest.fn().mockResolvedValue([]), update: jest.fn().mockResolvedValue([0]) },
+  Notification: { bulkCreate: jest.fn().mockResolvedValue([]), update: jest.fn().mockResolvedValue([0]), findAll: jest.fn().mockResolvedValue([]) },
 }));
 
 const request = require('supertest');
@@ -51,6 +51,11 @@ describe('GET /api/staff/jobs/:id/messages', () => {
     const res = await request(app).get('/api/staff/jobs/8/messages');
     expect(res.status).toBe(200);
     expect(res.body.messages[0]).toMatchObject({ id: 11, body: 'On site', user_name: 'Paul' });
+    const { Notification } = require('../models');
+    expect(Notification.update).toHaveBeenCalledWith(
+      { read_at: expect.any(Date) },
+      { where: { user_id: 3, kind: 'job_chat', job_id: 8, read_at: null } },
+    );
   });
 
   test('unassigned staff cannot poll Job Chat', async () => {
@@ -58,6 +63,52 @@ describe('GET /api/staff/jobs/:id/messages', () => {
     JobDayAssignment.findOne.mockResolvedValue(null);
     const res = await request(app).get('/api/staff/jobs/8/messages');
     expect(res.status).toBe(403);
+  });
+});
+
+describe('GET /api/staff/jobs', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  function jobRow(overrides) {
+    const row = {
+      id: 25,
+      title: 'M19 3FD',
+      address: 'M19 3FD',
+      start_date: '2026-09-20',
+      end_date: '2026-09-20',
+      start_time: '08:00',
+      end_time: '16:30',
+      status: 'IN_PROGRESS',
+      priority: 'normal',
+      Customer: { name: 'Test' },
+      selectedPhone: null,
+      ...overrides,
+    };
+    return { ...row, toJSON: () => row };
+  }
+
+  test('includes an unfinished job booked before the from date', async () => {
+    JobDayAssignment.findAll
+      .mockResolvedValueOnce([{ job_id: 25, work_date: '2026-09-20' }])
+      .mockResolvedValueOnce([{ job_id: 25, user_id: 3, User: { name: 'Ryan Campbell' } }]);
+    Job.findAll.mockResolvedValue([jobRow()]);
+    const res = await request(app).get('/api/staff/jobs').query({ from: '2026-09-24', to: '2026-10-07' });
+    expect(res.status).toBe(200);
+    expect(res.body.jobs).toHaveLength(1);
+    expect(res.body.jobs[0]).toMatchObject({
+      id: 25,
+      title: 'M19 3FD',
+      work_dates: ['2026-09-20'],
+    });
+  });
+
+  test('omits a paid job booked before the from date', async () => {
+    JobDayAssignment.findAll.mockResolvedValueOnce([{ job_id: 25, work_date: '2026-09-20' }]);
+    Job.findAll.mockResolvedValue([jobRow({ status: 'PAID' })]);
+    const res = await request(app).get('/api/staff/jobs').query({ from: '2026-09-24', to: '2026-10-07' });
+    expect(res.status).toBe(200);
+    expect(res.body.jobs).toEqual([]);
+    expect(JobDayAssignment.findAll).toHaveBeenCalledTimes(1);
   });
 });
 

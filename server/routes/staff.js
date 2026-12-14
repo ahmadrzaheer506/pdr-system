@@ -7,6 +7,7 @@ const { getSetting, DATA_DIR, todayStr, plain } = require('../db');
 const { requireAuth, asyncHandler } = require('../auth');
 const { ROLES } = require('../roles');
 const { STAFF_JOB_ATTRS, toPublicStaffJob, omitFinancial, stripStaffFinancialText } = require('../staffView');
+const { isOpenJobStatus } = require('../jobStatus');
 const { logActivity, setStage } = require('../services/pipeline');
 const jobKit = require('../jobKit');
 const jobFiles = require('../jobFiles');
@@ -17,7 +18,7 @@ const { listWhere } = require('../taskList');
 const { assignedTaskIds, publicAssignees } = require('../taskAssignees');
 const visitAssignees = require('../appointmentAssignees');
 const { completeVisit } = require('../services/taskEngine');
-const { safeNotify, notifyJobChatMessage } = require('../notifications');
+const { safeNotify, notifyJobChatMessage, markJobChatRead, unreadJobChatCounts } = require('../notifications');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -151,8 +152,18 @@ router.get('/jobs', asyncHandler(async (req, res) => {
   const dateFrom = jobDays.parseIsoDate(from) || todayStr();
   const dateTo = jobDays.parseIsoDate(to) || jobDays.addIsoDays(dateFrom, 13);
 
+  /**
+   * Upcoming window plus any earlier booked days. Finished/paid jobs drop out
+   * below so My Jobs still shows work that ran late.
+   */
   const assigned = await JobDayAssignment.findAll({
-    where: { user_id: userId, work_date: { [Op.between]: [dateFrom, dateTo] } },
+    where: {
+      user_id: userId,
+      [Op.or]: [
+        { work_date: { [Op.between]: [dateFrom, dateTo] } },
+        { work_date: { [Op.lt]: dateFrom } },
+      ],
+    },
     attributes: ['job_id', 'work_date'],
   });
   const datesByJob = {};
@@ -164,22 +175,24 @@ router.get('/jobs', asyncHandler(async (req, res) => {
   }
   const ids = Object.keys(datesByJob).map(Number);
   const paidIds = ids.length ? await ts.paidInvoiceJobIds(ids) : new Set();
-  const jobs = ids.length ? await Job.findAll({
+  const loaded = ids.length ? await Job.findAll({
     attributes: STAFF_JOB_ATTRS,
-    where: {
-      id: ids,
-      start_date: { [Op.ne]: null, [Op.lte]: dateTo },
-      [Op.or]: [
-        { end_date: { [Op.gte]: dateFrom } },
-        { end_date: null, start_date: { [Op.gte]: dateFrom } },
-      ],
-    },
+    where: { id: ids },
     include: [
       { model: Customer, attributes: ['name'] },
       { association: 'selectedPhone', attributes: ['value'] },
     ],
     order: [['start_date', 'ASC'], ['start_time', 'ASC']],
   }) : [];
+  const jobs = loaded.filter((j) => {
+    const workDates = datesByJob[j.id] || [];
+    const inWindow = workDates.some((day) => day >= dateFrom && day <= dateTo);
+    if (inWindow) return true;
+    const overdue = workDates.some((day) => day < dateFrom);
+    if (!overdue) return false;
+    if (paidIds.has(Number(j.id))) return false;
+    return isOpenJobStatus(j.status);
+  });
 
   const crewByJob = {};
   if (jobs.length) {
@@ -194,6 +207,7 @@ router.get('/jobs', asyncHandler(async (req, res) => {
       if (!list.includes(name)) list.push(name);
     }
   }
+  const unreadByJob = await unreadJobChatCounts(userId, jobs.map((j) => j.id));
   res.json({
     jobs: jobs.map((j) => {
       const o = plain(j);
@@ -202,6 +216,7 @@ router.get('/jobs', asyncHandler(async (req, res) => {
       o.crew = crewByJob[j.id] || [];
       o.work_dates = (datesByJob[j.id] || []).slice().sort();
       o.invoice_paid = o.status === 'PAID' || paidIds.has(Number(j.id));
+      o.job_chat_unread = unreadByJob.get(Number(j.id)) || 0;
       delete o.Customer;
       delete o.selectedPhone;
       return toPublicStaffJob(o);
@@ -245,6 +260,7 @@ router.get('/jobs/:id', asyncHandler(async (req, res) => {
   job.invoice_paid = await ts.jobClockInClosed(job.id, job.status);
   const kit = await jobKit.attachJobKit(job);
   const withFiles = await jobFiles.attachJobFiles(kit);
+  await markJobChatRead(req.user.id, jb.id);
   res.json({ job: toPublicStaffJob(withFiles), messages });
 }));
 
@@ -271,6 +287,7 @@ router.get('/jobs/:id/messages', asyncHandler(async (req, res) => {
     const o = plain(m);
     return { id: o.id, body: stripStaffFinancialText(o.body), created_at: o.created_at, user_name: o.User?.name };
   });
+  await markJobChatRead(req.user.id, jb.id);
   res.json({ messages });
 }));
 

@@ -13,7 +13,7 @@ const jobVariations = require('../jobVariations');
 const jobDays = require('../jobDays');
 const crewAvailability = require('../crewAvailability');
 const crewNotifications = require('../crewNotifications');
-const { safeNotify, notifyJobChatMessage } = require('../notifications');
+const { safeNotify, notifyJobChatMessage, markJobChatRead, unreadJobChatCounts } = require('../notifications');
 const { buildContext, validateProposal, proposalConflicts } = require('../services/schedulerEngine');
 const ai = require('../integrations/ai');
 const contacts = require('../customerContacts');
@@ -100,10 +100,12 @@ router.get('/', asyncHandler(async (req, res) => {
     return o;
   });
   const withCrew = await jobDays.attachDayAssignmentsMany(jobs);
+  const unreadByJob = await unreadJobChatCounts(req.user.id, withCrew.map((job) => job.id));
   res.json({
     jobs: withCrew.map((job) => ({
       ...job,
       crew: jobDays.uniqueCrewNames(job.day_assignments).join(', '),
+      job_chat_unread: unreadByJob.get(Number(job.id)) || 0,
     })),
   });
 }));
@@ -234,6 +236,7 @@ router.get('/:id', asyncHandler(async (req, res) => {
     delete o.User;
     return o;
   });
+  await markJobChatRead(req.user.id, jb.id);
   res.json({ job, messages });
 }));
 
@@ -557,6 +560,7 @@ router.get('/:id/messages', asyncHandler(async (req, res) => {
     delete o.User;
     return o;
   });
+  await markJobChatRead(req.user.id, jb.id);
   res.json({ messages });
 }));
 

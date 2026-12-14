@@ -609,6 +609,7 @@ describe('quote revisions and extras on accept (requirement 6.5)', () => {
     expect(res.body.job_id).toBeNull();
     expect(Job.create).not.toHaveBeenCalled();
     const { ensureTask, setStage } = { ensureTask: require('../services/taskEngine').ensureTask, setStage: require('../services/pipeline').setStage };
+    expect(require('../services/followups').cancelPendingForQuote).toHaveBeenCalledWith(20, 'quote accepted');
     expect(setStage).toHaveBeenCalledWith(9, 'WON', 1, expect.stringMatching(/accepted/), expect.anything());
     expect(ensureTask).toHaveBeenCalledWith(expect.objectContaining({
       ruleKey: 'create_job:quote:20',

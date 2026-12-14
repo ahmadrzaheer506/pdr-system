@@ -214,6 +214,20 @@ async function setStage(customerId, toStage, userId = null, note = null, opts = 
   }
 
   if (lead) await applyBoardOrder(lead.id, toStage, opts.beforeId);
+
+  if (fromStage !== toStage && (toStage === 'LOST' || CONVERTED_PIPELINE_STAGES.includes(toStage))) {
+    try {
+      const { stopFollowupsForLeadQuotes } = require('./followups');
+      await stopFollowupsForLeadQuotes({
+        customerId,
+        leadId: lead ? lead.id : null,
+        reason: `lead is ${toStage}`,
+      });
+    } catch (err) {
+      console.error('[pipeline] could not stop quote follow-ups after', toStage, err.message);
+    }
+  }
+
   return toStage;
 }
 

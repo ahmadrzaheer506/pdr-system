@@ -77,6 +77,32 @@ function bulletList(doc, y, text) {
   return y + 4;
 }
 
+const PRICED_BULLET_X = M + 2;
+const PRICED_TEXT_X = M + 14;
+const PRICED_AMOUNT_X = M + 380;
+/** Description sits after the bullet so wrapped lines (e.g. "outrigger") line up with the first line of wording. */
+const PRICED_DESC_W = PRICED_AMOUNT_X - PRICED_TEXT_X;
+
+/**
+ * Bullet + amount rows for provisional sums and optional extras.
+ * Description height is measured so wrapped lines push later sections down
+ * instead of drawing Timing and Access (etc) on top of the extra.
+ */
+function drawPricedItems(doc, y, items) {
+  const rows = Array.isArray(items) ? items : [];
+  for (const item of rows) {
+    const desc = String(item && item.description != null ? item.description : '').trim();
+    doc.font('Helvetica').fontSize(9);
+    const h = Math.max(12, doc.heightOfString(desc || '•', { width: PRICED_DESC_W }));
+    y = ensureSpace(doc, y, h + 6);
+    doc.fill('#0f172a').text('•', PRICED_BULLET_X, y);
+    doc.text(desc, PRICED_TEXT_X, y, { width: PRICED_DESC_W });
+    doc.text(gbp(item && item.amount), PRICED_AMOUNT_X, y, { width: 115, align: 'right' });
+    y += h + 6;
+  }
+  return y + 4;
+}
+
 // ---------- header / party blocks ----------
 
 function resolveLogoPath() {
@@ -389,26 +415,14 @@ function buildQuote(doc, quote, customer, company, uk = {}) {
     y = paragraph(doc, y, quote.provisional_sums_in_total
       ? 'These are estimates for work that cannot be fully priced until opened up. They are included in the grand total on this quotation and will be confirmed with you in writing before the work proceeds.'
       : 'These are estimates for work that cannot be fully priced until opened up. They are not included in the quoted total and will be confirmed with you in writing before the work proceeds, and only charged if required.', { size: 8, color: GREY });
-    for (const ps of provisional) {
-      y = ensureSpace(doc, y, 14);
-      doc.font('Helvetica').fontSize(9).fill('#0f172a').text(`• ${ps.description}`, M + 2, y, { width: 380 });
-      doc.text(gbp(ps.amount), M + 380, y, { width: 115, align: 'right' });
-      y += 14;
-    }
-    y += 4;
+    y = drawPricedItems(doc, y, provisional);
   }
 
   const extras = Array.isArray(quote.optional_extras) ? quote.optional_extras : pj(quote.optional_extras, []);
   if (extras.length) {
     y = sectionHeading(doc, y, 'Optional extras');
     y = paragraph(doc, y, 'These items are not included in the quoted total. They can be added if you want them, and will only be charged if accepted.', { size: 8, color: GREY });
-    for (const extra of extras) {
-      y = ensureSpace(doc, y, 14);
-      doc.font('Helvetica').fontSize(9).fill('#0f172a').text(`• ${extra.description}`, M + 2, y, { width: 380 });
-      doc.text(gbp(extra.amount), M + 380, y, { width: 115, align: 'right' });
-      y += 14;
-    }
-    y += 4;
+    y = drawPricedItems(doc, y, extras);
   }
 
   // Timing & access
@@ -627,4 +641,4 @@ async function generate(kind, record, customer) {
 const quotePdf = (quote, customer) => generate('quote', quote, customer);
 const invoicePdf = (invoice, customer) => generate('invoice', invoice, customer);
 
-module.exports = { quotePdf, invoicePdf, calcFromRecord, pdfFilename, removeStoredPdf };
+module.exports = { quotePdf, invoicePdf, calcFromRecord, pdfFilename, removeStoredPdf, drawPricedItems };
