@@ -11,6 +11,10 @@ vi.mock('../lib/api', () => ({
   fmtDate: () => '25 Sep',
 }));
 
+async function openInvoiceActions(user, ref = 'INV-2026-0010') {
+  await user.click(await screen.findByRole('button', { name: `Actions for ${ref}` }));
+}
+
 describe('Invoices ready queue (requirement 11.1)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -59,6 +63,7 @@ describe('Invoices VAT and CIS drawer (requirement 11.2)', () => {
     ref: 'INV-2026-0010',
     customer_id: 3,
     lead_id: 14,
+    lead_ref: 'L-0014',
     customer_name: 'Fiona Whitmore',
     total: 657.6,
     due_now: 657.6,
@@ -93,11 +98,40 @@ describe('Invoices VAT and CIS drawer (requirement 11.2)', () => {
       </MemoryRouter>,
     );
     expect(await screen.findByRole('columnheader', { name: /due now/i })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'INV-2026-0010' }));
-    expect(await screen.findByText('Standard')).toBeInTheDocument();
-    expect(screen.getByText(/VAT amount/i)).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /^ref$/i })).toHaveClass('text-left');
+    expect(screen.getByRole('columnheader', { name: /^lead$/i })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /^actions$/i })).toHaveClass('bg-slate-50');
+    expect(screen.getByRole('link', { name: 'Fiona Whitmore' })).toHaveAttribute('href', '/customers/3');
+    expect(screen.getByRole('link', { name: 'L-0014' })).toHaveAttribute(
+      'href',
+      '/leads/3?from=invoices&lead=14',
+    );
+    await openInvoiceActions(user);
+    await user.click(screen.getByRole('menuitem', { name: /^edit$/i }));
+    expect(await screen.findByRole('heading', { name: /invoice inv-2026-0010/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /save vat & cis/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /open lead/i })).toHaveAttribute('href', '/leads/3?from=invoices&lead=14');
+  });
+
+  it('keeps the customer record link when an invoice has no lead', async () => {
+    api.get.mockImplementation(async (path) => {
+      if (path.startsWith('/invoices/ready')) return { jobs: [] };
+      if (path.startsWith('/invoices/summary')) {
+        return { outstanding: 0, overdue: 0, overdue_count: 0, paid_count: 0 };
+      }
+      if (path.startsWith('/invoices')) {
+        return { invoices: [{ ...invoice, lead_id: null, lead_ref: null }] };
+      }
+      return {};
+    });
+    render(
+      <MemoryRouter>
+        <Invoices />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('link', { name: 'Fiona Whitmore' })).toHaveAttribute('href', '/customers/3');
+    expect(screen.queryByRole('link', { name: 'L-0014' })).toBeNull();
+    expect(screen.getByText('—')).toBeInTheDocument();
   });
 });
 
@@ -145,7 +179,8 @@ describe('Invoices PDF and email (requirement 11.3)', () => {
         <Invoices />
       </MemoryRouter>,
     );
-    await user.click(await screen.findByRole('button', { name: /download pdf for inv-2026-0010/i }));
+    await openInvoiceActions(user);
+    await user.click(screen.getByRole('menuitem', { name: /download pdf/i }));
     expect(api.post).toHaveBeenCalledWith('/invoices/12/pdf');
     expect(api.download).toHaveBeenCalledWith('/files/inv.pdf?download=1', 'INV-2026-0010.pdf');
     expect(api.post).not.toHaveBeenCalledWith('/invoices/12/send');
@@ -158,7 +193,8 @@ describe('Invoices PDF and email (requirement 11.3)', () => {
         <Invoices />
       </MemoryRouter>,
     );
-    await user.click(await screen.findByRole('button', { name: /send email/i }));
+    await openInvoiceActions(user);
+    await user.click(screen.getByRole('menuitem', { name: /send email/i }));
     expect(api.post).toHaveBeenCalledWith('/invoices/12/send', { channels: ['email'] });
   });
 
@@ -169,7 +205,8 @@ describe('Invoices PDF and email (requirement 11.3)', () => {
         <Invoices />
       </MemoryRouter>,
     );
-    await user.click(await screen.findByRole('button', { name: /send whatsapp/i }));
+    await openInvoiceActions(user);
+    await user.click(screen.getByRole('menuitem', { name: /send whatsapp/i }));
     expect(api.post).toHaveBeenCalledWith('/invoices/12/send', { channels: ['whatsapp'] });
   });
 
@@ -187,9 +224,10 @@ describe('Invoices PDF and email (requirement 11.3)', () => {
         <Invoices />
       </MemoryRouter>,
     );
-    expect(await screen.findByRole('button', { name: /download pdf for inv-2026-0010/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /send email/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /send whatsapp/i })).toBeNull();
+    await openInvoiceActions(userEvent.setup());
+    expect(await screen.findByRole('menuitem', { name: /download pdf/i })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /send email/i })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /send whatsapp/i })).toBeNull();
   });
 });
 
@@ -256,7 +294,8 @@ describe('Invoices balances and payments (requirement 11.4)', () => {
         <Invoices />
       </MemoryRouter>,
     );
-    await user.click(await screen.findByRole('button', { name: /record payment/i }));
+    await openInvoiceActions(user);
+    await user.click(screen.getByRole('menuitem', { name: /record payment/i }));
     const dialog = await screen.findByRole('dialog');
     await user.clear(within(dialog).getByLabelText(/amount received/i));
     await user.type(within(dialog).getByLabelText(/amount received/i), '200');

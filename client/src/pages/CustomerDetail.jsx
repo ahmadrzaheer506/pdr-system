@@ -1357,6 +1357,9 @@ function InvoicesCard({ invoices, customer, lead, onOpen, onPay, onChanged, show
             )}
             {i.status !== 'paid' && i.due_date && <div className="text-xs text-slate-500 mt-0.5">Due {fmtDate(i.due_date)}</div>}
             <div className="flex flex-wrap gap-1.5 mt-2">
+              <button type="button" onClick={() => onOpen(i)} className="btn-ghost !py-1 !px-2 text-xs inline-flex items-center gap-1">
+                <Pencil size={12} /> Edit
+              </button>
               <InvoiceSendButtons
                 status={i.status}
                 canWhatsApp={invoiceCanSendWhatsApp(customer, lead)}

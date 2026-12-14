@@ -104,6 +104,7 @@ describe('InvoiceTaxDetail (requirement 11.2)', () => {
     expect(screen.getByText('Slipped slates')).toBeInTheDocument();
     expect(screen.queryByLabelText(/invoice item 1 description/i)).toBeNull();
     expect(screen.queryByRole('button', { name: /save changes/i })).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent(/item wording, vat and cis are locked/i);
   });
 
   it('does not offer save when the invoice is sent', () => {
@@ -115,7 +116,8 @@ describe('InvoiceTaxDetail (requirement 11.2)', () => {
         onError={() => {}}
       />,
     );
-    expect(screen.getByText(/frozen on sent and paid/i)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/invoice sent/i);
+    expect(screen.getByRole('status')).toHaveTextContent(/already been sent to the customer/i);
     expect(screen.queryByRole('button', { name: /save vat & cis/i })).toBeNull();
   });
 

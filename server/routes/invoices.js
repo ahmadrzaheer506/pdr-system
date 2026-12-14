@@ -19,7 +19,12 @@ const invoicePayments = require('../invoicePayments');
 const invoiceLineDescriptions = require('../invoiceLineDescriptions');
 
 const PAYMENT_INCLUDE = [{ model: InvoicePayment, as: 'payments', separate: true, order: [['paid_at', 'DESC'], ['id', 'DESC']] }];
-const JOB_LEAD_INCLUDE = { model: Job, attributes: ['id', 'lead_id', 'value'], required: false };
+const JOB_LEAD_INCLUDE = {
+  model: Job,
+  attributes: ['id', 'lead_id', 'value'],
+  required: false,
+  include: [{ model: Lead, attributes: ['id', 'ref'], required: false }],
+};
 
 function hasContactValue(list, scalar) {
   if (Array.isArray(list) && list.some((row) => String(row?.value || '').trim())) return true;
@@ -35,7 +40,8 @@ function viewInvoice(row, customerName) {
   const o = plain(row);
   if (customerName !== undefined) o.customer_name = customerName;
   else if (o.Customer?.name) o.customer_name = o.Customer.name;
-  o.lead_id = o.Job?.lead_id ?? o.lead_id ?? null;
+  o.lead_id = o.Job?.lead_id ?? o.Job?.Lead?.id ?? o.lead_id ?? null;
+  o.lead_ref = o.Job?.Lead?.ref ?? o.lead_ref ?? null;
   o.job_value = o.Job?.value ?? o.job_value ?? null;
   const canWhatsApp = contactCapability(o.Customer?.phones, o.Customer?.phone);
   const canEmail = contactCapability(o.Customer?.emails, o.Customer?.email);

@@ -223,15 +223,34 @@ describe('GET /api/invoices', () => {
       job_id: 7,
       ref: 'INV-2026-0009',
       Customer: { name: 'Fiona Whitmore' },
-      Job: { id: 7, lead_id: 14 },
+      Job: { id: 7, lead_id: 14, Lead: { id: 14, ref: 'L-0014' } },
       toJSON() { return { ...this }; },
     }]);
 
     const res = await request(app).get('/api/invoices');
     expect(res.status).toBe(200);
     expect(res.body.invoices[0].lead_id).toBe(14);
+    expect(res.body.invoices[0].lead_ref).toBe('L-0014');
     expect(res.body.invoices[0].customer_name).toBe('Fiona Whitmore');
     expect(res.body.invoices[0].Job).toBeUndefined();
+  });
+
+  test('lists an invoice when the job has no lead', async () => {
+    Invoice.findAll.mockResolvedValue([{
+      id: 12,
+      customer_id: 25,
+      job_id: 7,
+      ref: 'INV-2026-0009',
+      Customer: { name: 'Fiona Whitmore' },
+      Job: { id: 7, lead_id: null, Lead: null },
+      toJSON() { return { ...this }; },
+    }]);
+
+    const res = await request(app).get('/api/invoices');
+    expect(res.status).toBe(200);
+    expect(res.body.invoices[0].lead_id).toBeNull();
+    expect(res.body.invoices[0].lead_ref).toBeNull();
+    expect(res.body.invoices[0].customer_name).toBe('Fiona Whitmore');
   });
 
   test('rejects an invalid created_from date', async () => {

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, Download } from 'lucide-react';
+import { ArrowUpRight, Download, Info } from 'lucide-react';
 import { api, money } from '../lib/api';
 import { leadPath } from '../lib/customerRoutes.js';
 import { Modal, StatusBadge } from './ui.jsx';
@@ -36,6 +36,61 @@ function descriptionRows(text) {
   return Math.min(6, Math.max(2, lines));
 }
 
+/** Banner copy when the invoice is no longer a draft (sent, paid, overdue). */
+export function lockedInvoiceBanner(status) {
+  if (status === 'sent') {
+    return {
+      title: 'Invoice sent',
+      body: 'This invoice has already been sent to the customer. Item wording, VAT and CIS are locked so the PDF still matches what they received. You can download it or send another copy.',
+      wrap: 'border-sky-200 bg-sky-50',
+      titleClass: 'text-sky-950',
+      bodyClass: 'text-sky-800',
+      iconClass: 'text-sky-600',
+    };
+  }
+  if (status === 'part_paid') {
+    return {
+      title: 'Part paid',
+      body: 'A payment has been recorded. Item wording, VAT and CIS stay locked. Record further payments from the lead or the invoices list.',
+      wrap: 'border-amber-200 bg-amber-50',
+      titleClass: 'text-amber-950',
+      bodyClass: 'text-amber-800',
+      iconClass: 'text-amber-600',
+    };
+  }
+  if (status === 'paid') {
+    return {
+      title: 'Invoice paid',
+      body: 'This invoice is fully paid. Item wording, VAT and CIS are locked.',
+      wrap: 'border-emerald-200 bg-emerald-50',
+      titleClass: 'text-emerald-950',
+      bodyClass: 'text-emerald-800',
+      iconClass: 'text-emerald-600',
+    };
+  }
+  if (status === 'overdue') {
+    return {
+      title: 'Invoice overdue',
+      body: 'This invoice is overdue. Item wording, VAT and CIS stay locked. You can still download the PDF or send a reminder copy.',
+      wrap: 'border-rose-200 bg-rose-50',
+      titleClass: 'text-rose-950',
+      bodyClass: 'text-rose-800',
+      iconClass: 'text-rose-600',
+    };
+  }
+  if (status && status !== 'draft') {
+    return {
+      title: 'Invoice locked',
+      body: 'Item wording, VAT and CIS cannot be changed on this invoice.',
+      wrap: 'border-slate-200 bg-slate-50',
+      titleClass: 'text-slate-900',
+      bodyClass: 'text-slate-600',
+      iconClass: 'text-slate-500',
+    };
+  }
+  return null;
+}
+
 export default function InvoiceTaxDetail({ invoice, onClose, onSaved, onError, onSent, onPaid, from = 'invoices' }) {
   const [vatTreatment, setVatTreatment] = useState('standard');
   const [cisApplies, setCisApplies] = useState(false);
@@ -57,6 +112,7 @@ export default function InvoiceTaxDetail({ invoice, onClose, onSaved, onError, o
   if (!invoice) return null;
 
   const editable = canEditInvoiceTax(invoice.status);
+  const lockBanner = lockedInvoiceBanner(invoice.status);
   const notice = invoice.reverse_charge_notice
     || (invoice.vat_treatment === 'reverse_charge'
       ? `Reverse charge: VAT Act 1994 Section 55A applies. Customer to pay the VAT to HMRC. VAT to be accounted for by the customer: ${money(invoice.reverse_charge_vat || 0)}.`
@@ -138,20 +194,38 @@ export default function InvoiceTaxDetail({ invoice, onClose, onSaved, onError, o
       ) : null}
     >
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <StatusBadge status={invoice.status} />
-          {invoice.customer_name && <span className="text-sm text-slate-500">{invoice.customer_name}</span>}
-        </div>
+        {lockBanner ? (
+          <div
+            role="status"
+            className={`flex gap-2.5 rounded-xl border px-3.5 py-3 ${lockBanner.wrap}`}
+          >
+            <Info size={16} className={`mt-0.5 shrink-0 ${lockBanner.iconClass}`} aria-hidden />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                <p className={`text-sm font-semibold ${lockBanner.titleClass}`}>{lockBanner.title}</p>
+                {invoice.customer_name ? (
+                  <span className={`text-xs ${lockBanner.bodyClass}`}>{invoice.customer_name}</span>
+                ) : null}
+              </div>
+              <p className={`mt-0.5 text-xs leading-relaxed ${lockBanner.bodyClass}`}>{lockBanner.body}</p>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between">
+            <StatusBadge status={invoice.status} />
+            {invoice.customer_name && <span className="text-sm text-slate-500">{invoice.customer_name}</span>}
+          </div>
+        )}
 
         {(invoice.items || []).length > 0 && (
           <form onSubmit={saveLines} className="space-y-2.5">
             <div>
               <p className="text-sm font-semibold text-slate-900">Items</p>
-              <p className="mt-0.5 text-xs text-slate-400">
-                {editable
-                  ? 'Edit the wording that prints on the PDF. Prices stay as quoted.'
-                  : 'Wording is frozen after the invoice is sent.'}
-              </p>
+              {editable ? (
+                <p className="mt-0.5 text-xs text-slate-400">
+                  Edit the wording that prints on the PDF. Prices stay as quoted.
+                </p>
+              ) : null}
             </div>
             <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
               {(invoice.items || []).map((line, i) => (
@@ -263,11 +337,7 @@ export default function InvoiceTaxDetail({ invoice, onClose, onSaved, onError, o
               {saving ? 'Saving…' : 'Save VAT & CIS'}
             </button>
           </form>
-        ) : (
-          <p className="text-xs text-slate-500 border-t border-slate-100 pt-3">
-            VAT and CIS are frozen on sent and paid invoices.
-          </p>
-        )}
+        ) : null}
       </div>
     </Modal>
   );

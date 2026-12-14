@@ -1,15 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PoundSterling, Download, Receipt } from 'lucide-react';
+import { Receipt } from 'lucide-react';
 import { api, money, fmtDate } from '../lib/api';
 import { PageLoading, StatusBadge, EmptyState, useToast, Toast } from '../components/ui.jsx';
 import InvoiceTaxDetail from '../components/InvoiceTaxDetail.jsx';
 import { InvoicePaymentModal } from '../components/InvoicePaymentForm.jsx';
-import { canEmailInvoice, downloadInvoicePdf } from '../lib/invoicePdf';
-import InvoiceSendButtons from '../components/InvoiceSendButtons.jsx';
+import { downloadInvoicePdf } from '../lib/invoicePdf';
+import InvoiceActionsMenu from '../components/InvoiceActionsMenu.jsx';
 import { invoiceSentMessage, isLiveQboId } from '../lib/quickbooks';
-import { canRecordPayment } from '../lib/invoicePayments';
-import { leadPath } from '../lib/customerRoutes.js';
+import { customerPath, leadPath } from '../lib/customerRoutes.js';
 import ListFilterBar from '../components/ListFilterBar.jsx';
 
 const FILTERS = [
@@ -141,7 +140,7 @@ export default function Invoices() {
                 <tr key={job.id} className="border-t border-slate-100">
                   <td className="px-4 py-3 font-medium text-slate-800">{job.title}</td>
                   <td className="px-4 py-3">
-                    <Link to={leadPath(job.customer_id, 'invoices')} className="hover:text-brand-600">{job.customer_name}</Link>
+                    <Link to={customerPath(job.customer_id)} className="hover:text-brand-600">{job.customer_name}</Link>
                   </td>
                   <td className="px-4 py-3 text-right font-medium">{money(job.value)}</td>
                   <td className="px-4 py-3 text-right">
@@ -180,33 +179,45 @@ export default function Invoices() {
         <EmptyState icon={Receipt} title="No invoices found" detail="Invoices are created from completed jobs, or from the invoicing prompt in Tasks." />
       ) : (
         <div className="card overflow-hidden">
-          <div className="overflow-x-auto">
-          <table className="w-full min-w-[52rem] text-sm">
-            <thead className="bg-slate-50 text-slate-500 text-xs uppercase">
-              <tr>
-                <th className="text-left px-4 py-2.5 font-medium">Ref</th>
-                <th className="text-left px-4 py-2.5 font-medium">Customer</th>
-                <th className="text-right px-4 py-2.5 font-medium">Total</th>
-                <th className="text-right px-4 py-2.5 font-medium">Due now</th>
-                <th className="text-right px-4 py-2.5 font-medium">Paid</th>
-                <th className="text-left px-4 py-2.5 font-medium">Due</th>
-                <th className="text-left px-4 py-2.5 font-medium">Status</th>
-                <th className="px-4 py-2.5"></th>
+          <div className="overflow-x-auto bg-slate-50">
+          <table className="w-max min-w-full text-left text-sm">
+            <thead className="text-left text-slate-500 text-xs uppercase">
+              <tr className="bg-slate-50">
+                <th className="sticky top-0 z-10 bg-slate-50 text-left px-4 py-2.5 font-medium whitespace-nowrap">Ref</th>
+                <th className="sticky top-0 z-10 bg-slate-50 text-left px-4 py-2.5 font-medium whitespace-nowrap">Lead</th>
+                <th className="sticky top-0 z-10 bg-slate-50 text-left px-4 py-2.5 font-medium whitespace-nowrap">Customer</th>
+                <th className="sticky top-0 z-10 bg-slate-50 text-right px-4 py-2.5 font-medium whitespace-nowrap">Total</th>
+                <th className="sticky top-0 z-10 bg-slate-50 text-right px-4 py-2.5 font-medium whitespace-nowrap">Due now</th>
+                <th className="sticky top-0 z-10 bg-slate-50 text-right px-4 py-2.5 font-medium whitespace-nowrap">Paid</th>
+                <th className="sticky top-0 z-10 bg-slate-50 text-left px-4 py-2.5 font-medium whitespace-nowrap">Due</th>
+                <th className="sticky top-0 z-10 bg-slate-50 text-left px-4 py-2.5 font-medium whitespace-nowrap">Status</th>
+                <th className="sticky top-0 z-10 bg-slate-50 px-4 py-2.5 text-left font-medium whitespace-nowrap shadow-[2rem_0_0_0_#f8fafc]">Actions</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="bg-white">
               {data.map((inv) => (
                 <tr key={inv.id} className="border-t border-slate-100 hover:bg-slate-50">
-                  <td className="px-4 py-3 font-medium text-slate-800">
-                    <button type="button" className="hover:text-brand-600" onClick={() => setOpenInvoice(inv)}>
+                  <td className="px-4 py-3 text-left font-medium text-slate-800 whitespace-nowrap">
+                    <button type="button" className="text-left hover:text-brand-600" onClick={() => setOpenInvoice(inv)}>
                       {inv.ref}
                     </button>
                   </td>
-                  <td className="px-4 py-3"><Link to={leadPath(inv.customer_id, 'invoices', inv.lead_id)} className="hover:text-brand-600">{inv.customer_name}</Link></td>
-                  <td className="px-4 py-3 text-right font-medium">{money(inv.total)}</td>
-                  <td className="px-4 py-3 text-right text-slate-600">{money(inv.due_now)}</td>
-                  <td className="px-4 py-3 text-right text-slate-500">{money(inv.amount_paid)}</td>
-                  <td className="px-4 py-3 text-slate-500">{fmtDate(inv.due_date)}</td>
+                  <td className="px-4 py-3 text-left whitespace-nowrap">
+                    {inv.lead_id ? (
+                      <Link to={leadPath(inv.customer_id, 'invoices', inv.lead_id)} className="hover:text-brand-600">
+                        {inv.lead_ref || 'Open lead'}
+                      </Link>
+                    ) : (
+                      <span className="text-slate-400">—</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-left whitespace-nowrap">
+                    <Link to={customerPath(inv.customer_id)} className="hover:text-brand-600">{inv.customer_name}</Link>
+                  </td>
+                  <td className="px-4 py-3 text-right font-medium whitespace-nowrap">{money(inv.total)}</td>
+                  <td className="px-4 py-3 text-right text-slate-600 whitespace-nowrap">{money(inv.due_now)}</td>
+                  <td className="px-4 py-3 text-right text-slate-500 whitespace-nowrap">{money(inv.amount_paid)}</td>
+                  <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{fmtDate(inv.due_date)}</td>
                   <td className="px-4 py-3">
                     <div className="flex flex-col items-start gap-0.5">
                       <StatusBadge status={inv.status} />
@@ -215,26 +226,15 @@ export default function Invoices() {
                       )}
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-right whitespace-nowrap">
-                    <button type="button" onClick={() => downloadPdf(inv)} className="btn-ghost !py-1 !px-2 text-xs mr-1" aria-label={`Download PDF for ${inv.ref}`}>
-                      <Download size={12} /> PDF
-                    </button>
-                    {canEmailInvoice(inv.status) && (
-                      <span className="inline-flex flex-wrap justify-end gap-1 mr-1">
-                        <InvoiceSendButtons
-                          status={inv.status}
-                          canWhatsApp={inv.can_whatsapp !== false}
-                          canEmail={inv.can_email !== false}
-                          sending={sending?.id === inv.id ? sending.action : null}
-                          onSend={(channels) => sendInvoice(inv, channels)}
-                        />
-                      </span>
-                    )}
-                    {canRecordPayment(inv.status) && (
-                      <button type="button" onClick={() => setPayModal(inv)} className="btn-secondary !py-1 !px-2 text-xs">
-                        <PoundSterling size={12} /> Record payment
-                      </button>
-                    )}
+                  <td className="px-4 py-3 text-left whitespace-nowrap">
+                    <InvoiceActionsMenu
+                      invoice={inv}
+                      sending={sending?.id === inv.id ? sending.action : null}
+                      onEdit={() => setOpenInvoice(inv)}
+                      onPdf={() => downloadPdf(inv)}
+                      onSend={(channels) => sendInvoice(inv, channels)}
+                      onPay={() => setPayModal(inv)}
+                    />
                   </td>
                 </tr>
               ))}
