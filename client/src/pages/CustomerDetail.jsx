@@ -389,10 +389,12 @@ export default function CustomerDetail() {
         invoice={openInvoice}
         from={params.get('from') || 'customer'}
         onClose={() => setOpenInvoice(null)}
-        onSaved={(updated) => {
+        onSaved={(updated, info) => {
           setOpenInvoice(updated);
           load();
-          show('VAT and CIS saved');
+          show(info?.kind === 'lines'
+            ? (info.synced?.quote ? 'Descriptions saved on the invoice and quote' : 'Invoice descriptions saved')
+            : 'VAT and CIS saved');
         }}
         onSent={(result) => {
           load();

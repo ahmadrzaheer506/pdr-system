@@ -4,23 +4,45 @@ import { ArrowUpRight, Download } from 'lucide-react';
 import { api, money } from '../lib/api';
 import { leadPath } from '../lib/customerRoutes.js';
 import { Modal, StatusBadge } from './ui.jsx';
-import InvoiceTaxSummary from './InvoiceTaxSummary.jsx';
 import { canEditInvoiceTax, VAT_TREATMENT_OPTIONS, CIS_RATE_OPTIONS } from '../lib/invoiceTax';
 import { downloadInvoicePdf } from '../lib/invoicePdf';
 import InvoiceSendButtons from './InvoiceSendButtons.jsx';
-import { canRecordPayment, invoiceOutstanding } from '../lib/invoicePayments';
-import InvoicePaymentForm, { InvoicePaymentLedger } from './InvoicePaymentForm.jsx';
+import { invoiceOutstanding } from '../lib/invoicePayments';
+import { InvoicePaymentLedger } from './InvoicePaymentForm.jsx';
 import SelectMenu from './SelectMenu.jsx';
 
 /**
  * Invoice VAT / CIS drawer (requirement 11.2) plus PDF / WhatsApp / email (requirement 11.3)
  * and payment ledger (requirement 11.4).
  */
+function lineDescriptions(invoice) {
+  return (invoice?.items || []).map((line) => line.description || '');
+}
+
+function lineNet(line) {
+  if (line.net != null && line.net !== '') return Number(line.net);
+  return (Number(line.qty) || 0) * (Number(line.unit_price) || 0);
+}
+
+function qtyLabel(line) {
+  const qty = line.qty == null || line.qty === '' ? 1 : line.qty;
+  const unit = String(line.unit || '').trim();
+  if (!unit || /^(each|ea|item|items)$/i.test(unit)) return String(qty);
+  return `${qty} ${unit}`;
+}
+
+function descriptionRows(text) {
+  const lines = String(text || '').split('\n').length;
+  return Math.min(6, Math.max(2, lines));
+}
+
 export default function InvoiceTaxDetail({ invoice, onClose, onSaved, onError, onSent, onPaid, from = 'invoices' }) {
   const [vatTreatment, setVatTreatment] = useState('standard');
   const [cisApplies, setCisApplies] = useState(false);
   const [cisRate, setCisRate] = useState(20);
+  const [descriptions, setDescriptions] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [savingLines, setSavingLines] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [sending, setSending] = useState(null);
 
@@ -29,6 +51,7 @@ export default function InvoiceTaxDetail({ invoice, onClose, onSaved, onError, o
     setVatTreatment(invoice.vat_treatment || 'standard');
     setCisApplies(!!invoice.cis_applies);
     setCisRate(Number(invoice.cis_rate) || 20);
+    setDescriptions(lineDescriptions(invoice));
   }, [invoice]);
 
   if (!invoice) return null;
@@ -49,11 +72,29 @@ export default function InvoiceTaxDetail({ invoice, onClose, onSaved, onError, o
         cis_applies: cisApplies,
         cis_rate: Number(cisRate),
       });
-      onSaved(result.invoice);
+      onSaved(result.invoice, { kind: 'tax' });
     } catch (err) {
       onError(err.message);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const saveLines = async (e) => {
+    e.preventDefault();
+    if (!editable) return;
+    setSavingLines(true);
+    try {
+      const result = await api.put(`/invoices/${invoice.id}/lines`, {
+        items: (invoice.items || []).map((line, i) => ({
+          description: descriptions[i] ?? line.description ?? '',
+        })),
+      });
+      onSaved(result.invoice, { kind: 'lines', synced: result.synced });
+    } catch (err) {
+      onError(err.message);
+    } finally {
+      setSavingLines(false);
     }
   };
 
@@ -83,6 +124,8 @@ export default function InvoiceTaxDetail({ invoice, onClose, onSaved, onError, o
       open={!!invoice}
       onClose={onClose}
       title={`Invoice ${invoice.ref}`}
+      size="2xl"
+      tall
       headerActions={leadHref ? (
         <Link
           to={leadHref}
@@ -100,7 +143,65 @@ export default function InvoiceTaxDetail({ invoice, onClose, onSaved, onError, o
           {invoice.customer_name && <span className="text-sm text-slate-500">{invoice.customer_name}</span>}
         </div>
 
-        <InvoiceTaxSummary invoice={invoice} />
+        {(invoice.items || []).length > 0 && (
+          <form onSubmit={saveLines} className="space-y-2.5">
+            <div>
+              <p className="text-sm font-semibold text-slate-900">Items</p>
+              <p className="mt-0.5 text-xs text-slate-400">
+                {editable
+                  ? 'Edit the wording that prints on the PDF. Prices stay as quoted.'
+                  : 'Wording is frozen after the invoice is sent.'}
+              </p>
+            </div>
+            <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
+              {(invoice.items || []).map((line, i) => (
+                <li key={`${invoice.id}-line-${i}`} className="flex gap-3 bg-white px-3 py-2.5">
+                  <span className="mt-2 w-5 shrink-0 text-center text-xs font-semibold tabular-nums text-slate-400">
+                    {i + 1}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    {editable ? (
+                      <textarea
+                        className="input !px-2.5 !py-1.5 !text-sm leading-snug"
+                        rows={descriptionRows(descriptions[i])}
+                        value={descriptions[i] ?? ''}
+                        onChange={(e) => {
+                          const next = [...descriptions];
+                          next[i] = e.target.value;
+                          setDescriptions(next);
+                        }}
+                        aria-label={`Invoice item ${i + 1} description`}
+                        placeholder="What appears on the invoice"
+                      />
+                    ) : (
+                      <p className="whitespace-pre-wrap text-sm leading-snug text-slate-800">{line.description}</p>
+                    )}
+                  </div>
+                  <div className="w-[7.25rem] shrink-0 pt-1.5 text-right">
+                    <p className="text-[11px] tabular-nums text-slate-400">
+                      {qtyLabel(line)} × {money(line.unit_price)}
+                    </p>
+                    <p className="mt-0.5 text-sm font-semibold tabular-nums text-slate-900">
+                      {money(lineNet(line))}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {editable ? (
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  className="btn-primary !px-3.5 !py-1.5 !text-xs"
+                  disabled={savingLines || !descriptions.some((text, i) => text !== (invoice.items[i]?.description || ''))}
+                >
+                  {savingLines ? 'Saving…' : 'Save changes'}
+                </button>
+              </div>
+            ) : null}
+          </form>
+        )}
+
         <p className="text-sm text-slate-600">
           Paid {money(invoice.amount_paid || 0)} · Outstanding {money(invoice.outstanding ?? invoiceOutstanding(invoice))}
         </p>
@@ -128,16 +229,6 @@ export default function InvoiceTaxDetail({ invoice, onClose, onSaved, onError, o
           <p className="text-xs font-medium text-slate-500 uppercase">Payments</p>
           <InvoicePaymentLedger payments={invoice.payments} />
         </div>
-
-        {canRecordPayment(invoice.status) && (
-          <div className="border-t border-slate-100 pt-3">
-            <InvoicePaymentForm
-              invoice={invoice}
-              onRecorded={(result) => onPaid?.(result.invoice || result)}
-              onError={onError}
-            />
-          </div>
-        )}
 
         {editable ? (
           <form onSubmit={save} className="space-y-3 border-t border-slate-100 pt-3">

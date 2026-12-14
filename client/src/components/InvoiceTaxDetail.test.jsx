@@ -27,6 +27,7 @@ const DRAFT = {
   due_now: 548,
   reverse_charge_vat: 109.6,
   reverse_charge_notice: 'Reverse charge: VAT Act 1994 Section 55A applies. Customer to pay the VAT to HMRC. VAT to be accounted for by the customer: £109.60.',
+  items: [{ description: 'Slipped slates', qty: 1, unit_price: 445, vat_code: 'standard', kind: 'labour' }],
 };
 
 function renderDetail(ui) {
@@ -42,12 +43,10 @@ describe('InvoiceTaxDetail (requirement 11.2)', () => {
     expect(link).toHaveAttribute('href', '/leads/25?from=invoices&lead=14');
   });
 
-  it('shows VAT, CIS, due now and the reverse-charge notice', () => {
+  it('shows the reverse-charge notice without the VAT summary block', () => {
     renderDetail(<InvoiceTaxDetail invoice={DRAFT} onClose={() => {}} onSaved={() => {}} onError={() => {}} />);
-    expect(screen.getByText('Reverse charge')).toBeInTheDocument();
-    expect(screen.getByText('£0')).toBeInTheDocument();
-    expect(screen.getByText(/20% · £109.6/)).toBeInTheDocument();
-    expect(screen.getByText('£548')).toBeInTheDocument();
+    expect(screen.queryByText('Due now')).toBeNull();
+    expect(screen.queryByText('VAT amount')).toBeNull();
     expect(screen.getByRole('note')).toHaveTextContent(/VAT Act 1994 Section 55A/);
     expect(screen.getByRole('button', { name: /save vat & cis/i })).toBeInTheDocument();
   });
@@ -67,6 +66,44 @@ describe('InvoiceTaxDetail (requirement 11.2)', () => {
       cis_rate: 20,
     });
     expect(onSaved).toHaveBeenCalled();
+  });
+
+  it('lets office rewrite a draft line description without changing qty or price', async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    api.put.mockResolvedValue({
+      invoice: {
+        ...DRAFT,
+        items: [{ ...DRAFT.items[0], description: 'Installed x3 slates\nTower scaffolding erected' }],
+      },
+      synced: { quote: true, variations: 0 },
+    });
+    renderDetail(<InvoiceTaxDetail invoice={DRAFT} onClose={() => {}} onSaved={onSaved} onError={() => {}} />);
+    const field = screen.getByLabelText(/invoice item 1 description/i);
+    expect(field).toHaveValue('Slipped slates');
+    await user.clear(field);
+    await user.type(field, 'Installed x3 slates{enter}Tower scaffolding erected');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    expect(api.put).toHaveBeenCalledWith('/invoices/12/lines', {
+      items: [{ description: 'Installed x3 slates\nTower scaffolding erected' }],
+    });
+    expect(onSaved).toHaveBeenCalled();
+    expect(onSaved.mock.calls[0][0].items[0].description).toContain('Installed x3 slates');
+    expect(onSaved.mock.calls[0][1]).toEqual({ kind: 'lines', synced: { quote: true, variations: 0 } });
+  });
+
+  it('shows line wording as read-only once the invoice is sent', () => {
+    renderDetail(
+      <InvoiceTaxDetail
+        invoice={{ ...DRAFT, status: 'sent' }}
+        onClose={() => {}}
+        onSaved={() => {}}
+        onError={() => {}}
+      />,
+    );
+    expect(screen.getByText('Slipped slates')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/invoice item 1 description/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: /save changes/i })).toBeNull();
   });
 
   it('does not offer save when the invoice is sent', () => {
@@ -146,30 +183,17 @@ describe('InvoiceTaxDetail (requirement 11.2)', () => {
     expect(screen.getByRole('button', { name: /download pdf/i })).toBeInTheDocument();
   });
 
-  it('records a ledger payment from the drawer (requirement 11.4)', async () => {
-    const user = userEvent.setup();
-    const onPaid = vi.fn();
-    api.post.mockResolvedValue({
-      invoice: { ...DRAFT, status: 'part_paid', amount_paid: 200, outstanding: 348, payments: [{ id: 1, amount: 200, paid_at: '2026-09-20', note: 'BACS' }] },
-    });
+  it('does not offer record payment in the edit drawer', () => {
     renderDetail(
       <InvoiceTaxDetail
         invoice={{ ...DRAFT, status: 'sent', amount_paid: 0, outstanding: 548, payments: [] }}
         onClose={() => {}}
         onSaved={() => {}}
         onError={() => {}}
-        onPaid={onPaid}
       />,
     );
     expect(screen.getByText('No payments recorded.')).toBeInTheDocument();
-    await user.clear(screen.getByLabelText(/amount received/i));
-    await user.type(screen.getByLabelText(/amount received/i), '200');
-    await user.type(screen.getByLabelText(/note/i), 'BACS');
-    await user.click(screen.getByRole('button', { name: /^record payment$/i }));
-    expect(api.post).toHaveBeenCalledWith('/invoices/12/payment', expect.objectContaining({
-      amount: 200,
-      note: 'BACS',
-    }));
-    expect(onPaid).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /^record payment$/i })).toBeNull();
+    expect(screen.queryByLabelText(/amount received/i)).toBeNull();
   });
 });

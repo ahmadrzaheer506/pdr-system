@@ -302,6 +302,61 @@ describe('PUT /api/invoices/:id/tax (requirement 11.2)', () => {
   });
 });
 
+describe('PUT /api/invoices/:id/lines', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    Job.findByPk.mockResolvedValue(null);
+    Quote.findByPk.mockResolvedValue(null);
+    JobVariation.findAll.mockResolvedValue([]);
+  });
+
+  test('saves multiline wording on a draft and clears the stored PDF', async () => {
+    const row = {
+      id: 12,
+      ref: 'INV-2026-0019',
+      customer_id: 5,
+      job_id: 7,
+      status: 'draft',
+      items: [{ description: 'Slipped slates', qty: 1, unit_price: 445, vat_code: 'standard', kind: 'labour' }],
+      toJSON() { return { ...this }; },
+      update: jest.fn(async function patch(fields) { Object.assign(this, fields); }),
+    };
+    Invoice.findByPk.mockResolvedValue(row);
+    Customer.findByPk.mockResolvedValue({ id: 5, name: 'Diane', customer_type: 'domestic' });
+    Job.findByPk.mockResolvedValue({ id: 7, quote_id: 9 });
+    const quoteUpdate = jest.fn();
+    Quote.findByPk.mockResolvedValue({
+      items: [{ description: 'Slipped slates', qty: 1, unit_price: 445, vat_code: 'standard', kind: 'labour' }],
+      update: quoteUpdate,
+    });
+
+    const res = await request(app).put('/api/invoices/12/lines').send({
+      items: [{ description: 'Installed x3 slates\nTower scaffolding erected' }],
+    });
+    expect(res.status).toBe(200);
+    expect(row.items[0].description).toBe('Installed x3 slates\nTower scaffolding erected');
+    expect(row.items[0].unit_price).toBe(445);
+    expect(row.pdf_file).toBeNull();
+    expect(res.body.synced.quote).toBe(true);
+    expect(quoteUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      items: [expect.objectContaining({ description: 'Installed x3 slates\nTower scaffolding erected' })],
+    }));
+  });
+
+  test('does not rewrite lines on a sent invoice', async () => {
+    Invoice.findByPk.mockResolvedValue({
+      id: 12, status: 'sent', customer_id: 5, items: [{ description: 'Slipped slates', qty: 1, unit_price: 445 }],
+      update: jest.fn(),
+    });
+    Customer.findByPk.mockResolvedValue({ id: 5, name: 'Diane' });
+    const res = await request(app).put('/api/invoices/12/lines').send({
+      items: [{ description: 'Installed x3 slates' }],
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/draft invoice/);
+  });
+});
+
 function invoicePdfRow(overrides = {}) {
   return {
     id: 12,

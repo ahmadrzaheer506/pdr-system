@@ -29,7 +29,8 @@ export default function CatalogueItemInput({
   const inputRef = useRef(null);
   const menuRef = useRef(null);
   const [coords, setCoords] = useState(null);
-  const matches = useMemo(() => matchCatalogueItems(catalogue, value), [catalogue, value]);
+  const searchValue = String(value || '').split('\n')[0];
+  const matches = useMemo(() => matchCatalogueItems(catalogue, searchValue), [catalogue, searchValue]);
   const hasCustom = Boolean(String(value || '').trim()) && matches.length === 0;
 
   const place = () => {
@@ -129,21 +130,20 @@ export default function CatalogueItemInput({
       setActive((i) => Math.max(i - 1, 0));
       return;
     }
-    if (e.key === 'Enter' && open) {
+    if (e.key === 'Enter' && open && matches[active] && !e.shiftKey) {
       e.preventDefault();
-      const row = matches[active];
-      if (row) pick(row);
-      else setOpen(false);
+      pick(matches[active]);
     }
   };
 
   return (
     <div className="relative" ref={rootRef}>
       <div className="relative">
-        <input
+        <textarea
           id={id}
           ref={inputRef}
-          className="input pr-8"
+          className="input min-h-[4.5rem] resize-y pr-8"
+          rows={3}
           value={value}
           required={required}
           placeholder={placeholder}
@@ -163,7 +163,7 @@ export default function CatalogueItemInput({
         />
         <ChevronDown
           size={15}
-          className={`pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`}
+          className={`pointer-events-none absolute right-2.5 top-2.5 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`}
         />
       </div>
       {open && coords && createPortal(

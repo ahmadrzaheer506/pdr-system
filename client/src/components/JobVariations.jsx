@@ -49,7 +49,7 @@ export default function JobVariations({ jobId, lines = [], onChanged, onError })
       >
         {lines.map((line) => (
           <li key={line.id} className="flex items-center gap-2 rounded-xl border border-slate-100 bg-slate-50/60 px-3 py-2">
-            <div className="flex-1 min-w-0 text-sm text-slate-800">{line.description}</div>
+            <div className="flex-1 min-w-0 whitespace-pre-wrap text-sm text-slate-800">{line.description}</div>
             <div className="text-sm font-medium text-slate-700 tabular-nums">{money(line.amount)}</div>
             <button type="button" disabled={saving} onClick={() => remove(line)} className="text-slate-400 hover:text-red-600" aria-label={`Remove ${line.description}`}>
               <Trash2 size={14} />
@@ -65,8 +65,9 @@ export default function JobVariations({ jobId, lines = [], onChanged, onError })
         </div>
       )}
       <form onSubmit={add} className="flex flex-wrap gap-1.5">
-        <input
-          className="input flex-1 !py-1.5 text-sm min-w-[8rem]"
+        <textarea
+          className="input min-h-[2.75rem] flex-1 resize-y !py-1.5 text-sm min-w-[8rem]"
+          rows={2}
           value={form.description}
           onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
           placeholder="Extra work"
