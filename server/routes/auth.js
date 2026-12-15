@@ -115,13 +115,11 @@ router.get('/avatar', asyncHandler(requireAuth), asyncHandler(async (req, res) =
   const requested = Number(req.query.user);
   const ownId = Number(req.user.id);
   const userId = Number.isInteger(requested) && requested > 0 ? requested : ownId;
-  if (userId === ownId) {
-    avatars.sendAvatar(res, ownId, req.user.avatar_file);
-    return;
-  }
-  const other = await User.findByPk(userId, { attributes: ['id', 'avatar_file'] });
-  if (!other) return res.status(404).json({ error: 'Photo not found' });
-  avatars.sendAvatar(res, other.id, other.avatar_file);
+  const row = userId === ownId
+    ? req.user
+    : await User.findByPk(userId, { attributes: ['id', 'avatar_file'] });
+  if (!row || !row.avatar_file) return res.status(404).json({ error: 'Photo not found' });
+  avatars.sendAvatar(res, userId, row.avatar_file);
 }));
 
 router.post('/avatar', asyncHandler(requireAuth), avatars.handleUpload, asyncHandler(async (req, res) => {

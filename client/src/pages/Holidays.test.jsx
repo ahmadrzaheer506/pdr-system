@@ -113,13 +113,13 @@ describe('Office Holidays tabs and status chips', () => {
     });
   });
 
-  it('shows the staff photo when they have one, otherwise initials', async () => {
+  it('shows the staff photo when they have one, otherwise the default photo', async () => {
     const user = userEvent.setup();
     render(<Holidays />);
     await openRequests(user);
     expect(await screen.findByText('Connor Blake')).toBeInTheDocument();
-    expect(screen.queryByRole('img', { name: /connor blake/i })).toBeNull();
-    expect(screen.getByTitle('Connor Blake')).toHaveTextContent('CB');
+    const placeholder = screen.getByRole('img', { name: /connor blake/i });
+    expect(placeholder.getAttribute('src')).toBe('/default-user.svg');
 
     api.get.mockImplementation(async (path) => {
       if (path.startsWith('/holidays/calendar')) return { holidays: [] };

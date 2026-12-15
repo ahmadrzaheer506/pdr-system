@@ -105,13 +105,14 @@ export function Avatar({ name, color, size = 8, src, fallbackSrc = DEFAULT_USER_
   if (shown) {
     return (
       <img
+        key={shown}
         src={shown}
         alt={name || 'Default user photo'}
         title={name}
         className="flex-shrink-0 rounded-full object-cover bg-slate-200"
         style={box}
         onError={() => {
-          if (src && !failed) setFailed(true);
+          if (src && src !== fallbackSrc && !failed) setFailed(true);
         }}
       />
     );

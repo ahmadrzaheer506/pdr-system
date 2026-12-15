@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import Settings from './Settings.jsx';
 import { api } from '../lib/api';
 
-const authState = { user: { id: 1, name: 'Paul', role: 'ADMIN' }, logout: async () => {} };
+const authState = { user: { id: 1, name: 'Paul', role: 'ADMIN' }, logout: async () => {}, refresh: vi.fn() };
 
 vi.mock('../lib/auth.jsx', () => ({
   useAuth: () => authState,
@@ -1178,6 +1178,92 @@ describe('Settings timesheet rules, holiday allowance, and branding (requirement
     const [path, fd] = api.upload.mock.calls.find((c) => c[0] === '/settings/users/3/avatar');
     expect(path).toBe('/settings/users/3/avatar');
     expect(fd.get('file')).toBe(file);
+  });
+
+  it('uploads a new photo after Use default instead of only deleting the old one', async () => {
+    api.get.mockImplementation(async (path) => {
+      if (path === '/settings') return { settings: RULES_SETTINGS };
+      if (path === '/skills') return { skills: [{ id: 1, slug: 'roofing', name: 'Roofing' }] };
+      if (path === '/job-types') return { job_types: [] };
+      if (path === '/settings/integrations') return { integrations: [], events: [] };
+      if (path === '/settings/users') {
+        return {
+          users: [{
+            id: 3, name: 'Jamie Staff', email: 'jamie@example.com', phone: '3',
+            role: 'STAFF', skills: [], is_driver: false, active: true, color: '#16a34a',
+            financials_restricted: false, hourly_cost: 0, cis_status: 'none', holiday_allowance: 28,
+            avatar_file: 'avatar-3.png',
+          }],
+        };
+      }
+      return {};
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<Settings />);
+    await user.click(screen.getByRole('button', { name: /staff & users/i }));
+    await screen.findByText('Jamie Staff');
+    await user.click(screen.getByRole('button', { name: /more actions for jamie staff/i }));
+    await user.click(screen.getByRole('button', { name: /^edit$/i }));
+    await user.click(screen.getByRole('button', { name: /use default/i }));
+    expect(within(screen.getByRole('dialog')).getByRole('img')).toHaveAttribute('src', '/default-user.svg');
+    const file = new File(['jpg'], 'fresh.jpg', { type: 'image/jpeg' });
+    await user.upload(screen.getByLabelText(/upload profile photo/i), file);
+    const preview = within(screen.getByRole('dialog')).getByRole('img');
+    expect(preview.getAttribute('src') || '').not.toContain('/api/auth/avatar');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    expect(api.upload).toHaveBeenCalled();
+    const [path, fd] = api.upload.mock.calls.find((c) => c[0] === '/settings/users/3/avatar');
+    expect(path).toBe('/settings/users/3/avatar');
+    expect(fd.get('file')).toBe(file);
+    expect(api.del).not.toHaveBeenCalledWith('/settings/users/3/avatar');
+  });
+
+  it('saves Use default as a delete and does not upload', async () => {
+    api.get.mockImplementation(async (path) => {
+      if (path === '/settings') return { settings: RULES_SETTINGS };
+      if (path === '/skills') return { skills: [{ id: 1, slug: 'roofing', name: 'Roofing' }] };
+      if (path === '/job-types') return { job_types: [] };
+      if (path === '/settings/integrations') return { integrations: [], events: [] };
+      if (path === '/settings/users') {
+        return {
+          users: [{
+            id: 3, name: 'Jamie Staff', email: 'jamie@example.com', phone: '3',
+            role: 'STAFF', skills: [], is_driver: false, active: true, color: '#16a34a',
+            financials_restricted: false, hourly_cost: 0, cis_status: 'none', holiday_allowance: 28,
+            avatar_file: 'avatar-3.png',
+          }],
+        };
+      }
+      return {};
+    });
+    api.del.mockResolvedValue({ ok: true });
+    const user = userEvent.setup({ delay: null });
+    render(<Settings />);
+    await user.click(screen.getByRole('button', { name: /staff & users/i }));
+    await screen.findByText('Jamie Staff');
+    await user.click(screen.getByRole('button', { name: /more actions for jamie staff/i }));
+    await user.click(screen.getByRole('button', { name: /^edit$/i }));
+    await user.click(screen.getByRole('button', { name: /use default/i }));
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    expect(api.del).toHaveBeenCalledWith('/settings/users/3/avatar');
+    expect(api.upload.mock.calls.some((c) => c[0] === '/settings/users/3/avatar')).toBe(false);
+  });
+
+  it('uploads the last photo chosen after changing it more than once', async () => {
+    const user = userEvent.setup({ delay: null });
+    render(<Settings />);
+    await user.click(screen.getByRole('button', { name: /staff & users/i }));
+    await screen.findByText('Jamie Staff');
+    await user.click(screen.getByRole('button', { name: /more actions for jamie staff/i }));
+    await user.click(screen.getByRole('button', { name: /^edit$/i }));
+    const first = new File(['one'], 'one.jpg', { type: 'image/jpeg' });
+    const second = new File(['two'], 'two.jpg', { type: 'image/jpeg' });
+    await user.upload(screen.getByLabelText(/upload profile photo/i), first);
+    await user.upload(screen.getByLabelText(/upload profile photo/i), second);
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    const uploads = api.upload.mock.calls.filter((c) => c[0] === '/settings/users/3/avatar');
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0][1].get('file')).toBe(second);
   });
 
   it('toasts when adding a user fails because the email is already in use', async () => {
