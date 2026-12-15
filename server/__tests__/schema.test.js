@@ -903,13 +903,13 @@ describe('WhatsApp consent and alert migration', () => {
     for (const kind of before) expect(added).toContain(kind);
   });
 
-  test('the model and notification code agree with the migration', async () => {
+  test('the consent table matches the model and this migration includes job_chat', async () => {
     const qi = fakeQueryInterface();
     await migration.up(qi, Sequelize);
     const added = qi.rawSql.find((s) => /ADD CONSTRAINT notifications_kind_check/.test(s));
-    const { KINDS } = require('../notifications');
-    for (const kind of KINDS) expect(added).toContain(`'${kind}'`);
-    expect(added.match(/'[a-z_]+'/g).sort()).toEqual(KINDS.map((k) => `'${k}'`).sort());
+    expect(added).toContain("'whatsapp_alert'");
+    expect(added).toContain("'job_chat'");
+    expect(added).not.toContain("'job_update'");
 
     const { WhatsAppConsent } = require('../models');
     expect(WhatsAppConsent.getTableName()).toBe('whatsapp_consents');
@@ -925,6 +925,22 @@ describe('WhatsApp consent and alert migration', () => {
     expect(restored).not.toMatch(/whatsapp_alert/);
     expect(restored).toMatch(/'job_chat'/);
     expect(qi.dropped).toEqual(['whatsapp_consents']);
+  });
+});
+
+describe('Job update notification kind migration', () => {
+  test('widens notifications_kind_check to include job_update and matches KINDS', async () => {
+    const rawSql = [];
+    const queryInterface = {
+      sequelize: { query: async (sql) => { rawSql.push(sql); } },
+    };
+    const migration = require('../migrations/20261215120000-notification-job-update');
+    await migration.up(queryInterface);
+    expect(rawSql.some((s) => /DROP CONSTRAINT IF EXISTS notifications_kind_check/.test(s))).toBe(true);
+    const added = rawSql.find((s) => /ADD CONSTRAINT notifications_kind_check/.test(s));
+    const { KINDS } = require('../notifications');
+    for (const kind of KINDS) expect(added).toContain(`'${kind}'`);
+    expect(added.match(/'[a-z_]+'/g).sort()).toEqual(KINDS.map((k) => `'${k}'`).sort());
   });
 });
 

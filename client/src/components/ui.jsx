@@ -128,7 +128,7 @@ export function Avatar({ name, color, size = 8, src, fallbackSrc = DEFAULT_USER_
   );
 }
 
-export function Modal({ open, onClose, title, subtitle, headerActions, children, wide, size, tall, footer, zClass = 'z-[100]' }) {
+export function Modal({ open, onClose, title, subtitle, headerActions, children, wide, size, tall, footer, footerClassName, zClass = 'z-[100]' }) {
   React.useEffect(() => {
     if (!open) return undefined;
     const previousOverflow = document.body.style.overflow;
@@ -145,7 +145,7 @@ export function Modal({ open, onClose, title, subtitle, headerActions, children,
 
   if (!open) return null;
 
-  const width = size === '4xl' ? 'max-w-4xl' : wide ? 'max-w-3xl' : size === '2xl' ? 'max-w-2xl' : size === 'xl' ? 'max-w-xl' : 'max-w-lg';
+  const width = size === 'sm' ? 'max-w-sm' : size === '4xl' ? 'max-w-4xl' : wide ? 'max-w-3xl' : size === '2xl' ? 'max-w-2xl' : size === 'xl' ? 'max-w-xl' : 'max-w-lg';
   const height = tall ? 'max-h-[min(92vh,56rem)]' : 'max-h-[min(90vh,40rem)]';
 
   return createPortal(
@@ -172,7 +172,7 @@ export function Modal({ open, onClose, title, subtitle, headerActions, children,
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {footer ? (
-          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/90 px-5 py-3">
+          <div className={`flex shrink-0 items-center justify-end gap-2 border-t px-5 py-3 ${footerClassName || 'border-slate-100 bg-slate-50/90'}`}>
             {footer}
           </div>
         ) : null}

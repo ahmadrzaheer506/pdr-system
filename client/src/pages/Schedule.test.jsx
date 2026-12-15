@@ -107,4 +107,59 @@ describe('Schedule page availability sync', () => {
     expect(await screen.findByRole('heading', { name: /team availability today/i })).toBeInTheDocument();
     expect(screen.getByText('2 available')).toBeInTheDocument();
   });
+
+  it('jumps week view to a picked date from the heading icon', async () => {
+    const user = userEvent.setup();
+    render(<Schedule />);
+    await screen.findByRole('heading', { name: 'Week view' });
+    await user.click(screen.getByRole('button', { name: /^go to date$/i }));
+    expect(await screen.findByRole('heading', { name: 'Go to date' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^close dialog$/i }));
+    expect(screen.queryByRole('heading', { name: 'Go to date' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: /^go to date$/i }));
+    const jumpIso = '2027-02-15';
+    const panel = () => document.querySelector('[data-datepicker-panel]');
+    for (let i = 0; i < 24; i += 1) {
+      const current = panel()?.querySelector('[data-calendar-month]')?.getAttribute('data-calendar-month');
+      if (current === '2027-02') break;
+      const dir = !current || current < '2027-02' ? 'Next month' : 'Previous month';
+      await user.click(screen.getByRole('button', { name: dir }));
+    }
+    await user.click(panel().querySelector('[data-date="2027-02-15"]'));
+    expect(screen.queryByRole('heading', { name: 'Go to date' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Week view' })).toBeInTheDocument();
+    const [year, month, day] = jumpIso.split('-').map(Number);
+    const heading = new Date(year, month - 1, day).toLocaleDateString('en-GB', {
+      weekday: 'short',
+      day: 'numeric',
+    });
+    expect(screen.getByRole('button', { name: new RegExp(`open ${heading}`, 'i') })).toHaveAttribute('aria-current', 'date');
+  });
+
+  it('jumps day view to a picked date without returning to week view', async () => {
+    const user = userEvent.setup();
+    render(<Schedule />);
+    await user.click(await screen.findByRole('button', { name: openDayLabel(pickIso) }));
+    expect(await screen.findByRole('heading', { name: 'Day view' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^go to date$/i }));
+    const panel = () => document.querySelector('[data-datepicker-panel]');
+    for (let i = 0; i < 24; i += 1) {
+      const current = panel()?.querySelector('[data-calendar-month]')?.getAttribute('data-calendar-month');
+      if (current === '2027-02') break;
+      const dir = !current || current < '2027-02' ? 'Next month' : 'Previous month';
+      await user.click(screen.getByRole('button', { name: dir }));
+    }
+    await user.click(panel().querySelector('[data-date="2027-02-15"]'));
+    expect(screen.queryByRole('heading', { name: 'Go to date' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Day view' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /week view/i })).toBeInTheDocument();
+    const boardDate = new Date(2027, 1, 15).toLocaleDateString('en-GB', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'short',
+    });
+    expect(screen.getAllByText(boardDate).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: `Go to date, ${boardDate}` })).toBeInTheDocument();
+  });
 });

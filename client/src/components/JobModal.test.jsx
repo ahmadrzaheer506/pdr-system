@@ -488,6 +488,18 @@ describe('JobModal (requirement 7.2)', () => {
     expect(api.put).toHaveBeenCalledWith('/jobs/8', { needs_driver: false });
   });
 
+  it('keeps an unsaved skill when needs a driver is toggled', async () => {
+    const user = userEvent.setup();
+    renderJob(<JobModal jobId={8} onClose={() => {}} onChanged={() => {}} staff={STAFF} />);
+    expect(await screen.findByText('Porch roof rebuild')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^flat roofing$/i }));
+    expect(screen.getByRole('button', { name: /^flat roofing$/i })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByLabelText(/needs a driver/i));
+    expect(api.put).toHaveBeenCalledWith('/jobs/8', { needs_driver: true });
+    expect(screen.getByRole('button', { name: /^flat roofing$/i })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('status')).toHaveTextContent(/required skills/i);
+  });
+
   it('lets office change job priority', async () => {
     const user = userEvent.setup();
     renderJob(<JobModal jobId={8} onClose={() => {}} onChanged={() => {}} staff={STAFF} />);
@@ -641,5 +653,64 @@ describe('JobModal (requirement 7.2)', () => {
     expect(screen.getByText(/Starting the front/)).toBeInTheDocument();
     expect(chatBox).toHaveValue('draft');
     expect(screen.getByText('Porch roof rebuild')).toBeInTheDocument();
+  });
+
+  it('warns on close when skills changed and lets the office discard', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    renderJob(<JobModal jobId={8} onClose={onClose} onChanged={() => {}} staff={STAFF} />);
+    expect(await screen.findByText('Porch roof rebuild')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^flat roofing$/i }));
+    expect(screen.getByRole('status')).toHaveTextContent(/unsaved changes/i);
+    await user.click(screen.getByRole('button', { name: /^close$/i }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Unsaved changes' })).toBeInTheDocument();
+    const dialogs = screen.getAllByRole('dialog');
+    await user.click(within(dialogs[dialogs.length - 1]).getByRole('button', { name: /^discard$/i }));
+    expect(onClose).toHaveBeenCalled();
+    expect(api.put).not.toHaveBeenCalledWith('/jobs/8', expect.objectContaining({ required_skills: expect.any(Array) }));
+  });
+
+  it('saves dirty skills from the close prompt then closes', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    renderJob(<JobModal jobId={8} onClose={onClose} onChanged={() => {}} staff={STAFF} />);
+    expect(await screen.findByText('Porch roof rebuild')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^flat roofing$/i }));
+    await user.click(screen.getByRole('button', { name: /^close$/i }));
+    const dialogs = screen.getAllByRole('dialog');
+    await user.click(within(dialogs[dialogs.length - 1]).getByRole('button', { name: /^save changes$/i }));
+    expect(api.put).toHaveBeenCalledWith('/jobs/8', {
+      required_skills: [
+        { skill_id: 1, level: 'competent' },
+        { skill_id: 2, level: 'competent' },
+      ],
+      job_type_id: null,
+    });
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('closes immediately when nothing is dirty', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    renderJob(<JobModal jobId={8} onClose={onClose} onChanged={() => {}} staff={STAFF} />);
+    expect(await screen.findByText('Porch roof rebuild')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^close$/i }));
+    expect(onClose).toHaveBeenCalled();
+    expect(screen.queryByRole('heading', { name: 'Unsaved changes' })).toBeNull();
+  });
+
+  it('lets office keep editing from the close prompt', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    renderJob(<JobModal jobId={8} onClose={onClose} onChanged={() => {}} staff={STAFF} />);
+    expect(await screen.findByText('Porch roof rebuild')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Liam Ozturk$/i }));
+    await user.click(screen.getByRole('button', { name: /^close$/i }));
+    const dialogs = screen.getAllByRole('dialog');
+    await user.click(within(dialogs[dialogs.length - 1]).getByRole('button', { name: /^keep editing$/i }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Porch roof rebuild' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Liam Ozturk$/i })).toHaveAttribute('aria-pressed', 'true');
   });
 });

@@ -166,8 +166,13 @@ async function updateChecklistItem(jobId, itemId, body) {
     updates.body = text;
   }
   if (body?.done !== undefined) updates.done = !!body.done;
+  const wasDone = !!row.done;
   if (Object.keys(updates).length) await row.update(updates);
-  return { item: mapItem(row) };
+  const item = mapItem(row);
+  return {
+    item,
+    done_changed: updates.done !== undefined && item.done !== wasDone,
+  };
 }
 
 async function removeChecklistItem(jobId, itemId) {
@@ -203,7 +208,9 @@ async function applyChecklistTemplate(jobId, templateId) {
 
 function sendKitResult(res, result) {
   if (result.error) return res.status(result.status || 400).json({ error: result.error });
-  return res.json(result);
+  const body = { ...result };
+  delete body.done_changed;
+  return res.json(body);
 }
 
 module.exports = {

@@ -20,6 +20,7 @@ const OFFICE_IN_APP_KINDS = Object.freeze([
   'team_chat',
   'whatsapp_message',
   'job_chat',
+  'job_update',
   'whatsapp_alert',
 ]);
 
@@ -32,6 +33,7 @@ const STAFF_IN_APP_KINDS = Object.freeze([
   'holiday_declined',
   'team_chat',
   'job_chat',
+  'job_update',
 ]);
 
 function kindsForRole(role) {
@@ -44,7 +46,7 @@ function kindsForRole(role) {
  * a missed warning can end with the business number being restricted.
  */
 function defaultInAppOn(kind, role) {
-  if (kind === 'team_chat' || kind === 'job_chat') return true;
+  if (kind === 'team_chat' || kind === 'job_chat' || kind === 'job_update') return true;
   if ((kind === 'whatsapp_message' || kind === 'whatsapp_alert') && role !== ROLES.STAFF) return true;
   return role === ROLES.STAFF && kind === 'visit_booked';
 }
