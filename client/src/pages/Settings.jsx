@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Plug, Building2, Users, Plus, ExternalLink, Copy, Shield, Trash2, Bell, Package, FileText, Search, MoreHorizontal, Landmark, Percent, Image, Clock, Mail, Upload, Wrench, ChevronDown, Camera, Download, HardHat, Briefcase } from 'lucide-react';
 import { api, fmtTimeAgo, fmtDate, money } from '../lib/api';
 import { PageLoading, LoadError, ModeBadge, Avatar, Modal, ConfirmModal, useToast, Toast, avatarUrl, DEFAULT_USER_AVATAR } from '../components/ui.jsx';
@@ -1116,7 +1116,7 @@ function StaffUserActions({ user, canToggle, canDelete, onEdit, onToggleActive, 
 }
 
 function StaffTab({ canEdit }) {
-  const { user: me } = useAuth();
+  const { user: me, refresh } = useAuth();
   const [users, setUsers] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
   const [editUser, setEditUser] = useState(null);
@@ -1315,7 +1315,26 @@ function StaffTab({ canEdit }) {
           }
         }}
       />
-      <EditUserModal user={editUser} lockRole={!!editUser && (isLastActiveAdmin(editUser) || !!editUser.protected)} onClose={() => setEditUser(null)} show={show} onSaved={() => { setEditUser(null); load(); show('Account updated'); }} />
+      <EditUserModal
+        user={editUser}
+        lockRole={!!editUser && (isLastActiveAdmin(editUser) || !!editUser.protected)}
+        onClose={() => setEditUser(null)}
+        show={show}
+        onSaved={(photoResult) => {
+          const editedId = editUser?.id;
+          setEditUser(null);
+          if (editedId != null && photoResult && Object.prototype.hasOwnProperty.call(photoResult, 'avatar_file')) {
+            setUsers((list) => (list || []).map((row) => (
+              Number(row.id) === Number(editedId) ? { ...row, avatar_file: photoResult.avatar_file } : row
+            )));
+          }
+          load();
+          if (editedId != null && me?.id != null && Number(editedId) === Number(me.id) && typeof refresh === 'function') {
+            refresh();
+          }
+          show('Account updated');
+        }}
+      />
       <ConfirmModal
         open={!!deleteUser}
         title="Delete user"
@@ -1349,7 +1368,11 @@ const PHOTO_MAX_BYTES = 2 * 1024 * 1024;
 
 function photoFileError(file) {
   if (!file) return 'Choose a PNG or JPEG photo';
-  if (file.type !== 'image/png' && file.type !== 'image/jpeg') return 'Only PNG and JPEG photos are allowed';
+  const mime = String(file.type || '').toLowerCase();
+  const name = String(file.name || '').toLowerCase();
+  const mimeOk = mime === 'image/png' || mime === 'image/jpeg' || mime === 'image/jpg';
+  const extOk = /\.(png|jpe?g)$/.test(name);
+  if (!mimeOk && !extOk) return 'Only PNG and JPEG photos are allowed';
   if (file.size > PHOTO_MAX_BYTES) return 'Photo must be 2MB or smaller';
   return null;
 }
@@ -1369,10 +1392,11 @@ function UserPhotoField({
   onFile,
   onRemove,
   busy,
+  pickerKey = 'photo',
 }) {
   const [blobUrl, setBlobUrl] = useState(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!file || typeof URL.createObjectURL !== 'function') {
       setBlobUrl(null);
       return undefined;
@@ -1380,11 +1404,16 @@ function UserPhotoField({
     const url = URL.createObjectURL(file);
     setBlobUrl(url);
     return () => {
-      if (typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url);
+      // Delay revoke so React Strict Mode remounts do not blank the preview.
+      setTimeout(() => {
+        if (typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url);
+      }, 0);
     };
   }, [file]);
 
-  const src = blobUrl || existingSrc || DEFAULT_USER_AVATAR;
+  // Never fall back to the previous remote photo while a new file is chosen
+  // (Use default → upload used to flash / keep the cached image).
+  const src = blobUrl || (file ? null : existingSrc) || DEFAULT_USER_AVATAR;
   const hasCustom = !!(file || existingSrc);
 
   const pick = (next) => {
@@ -1400,6 +1429,7 @@ function UserPhotoField({
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
       <PhotoUploadButton
+        key={pickerKey}
         accept="image/png,image/jpeg"
         disabled={busy}
         ariaLabel="profile photo"
@@ -1599,6 +1629,7 @@ function EditUserModal({ user, lockRole, onClose, onSaved, show }) {
   const [error, setError] = useState('');
   const [photoFile, setPhotoFile] = useState(null);
   const [removePhoto, setRemovePhoto] = useState(false);
+  const [pickerNonce, setPickerNonce] = useState(0);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const setSkills = (skills) => setForm((f) => ({ ...f, skills }));
 
@@ -1618,6 +1649,7 @@ function EditUserModal({ user, lockRole, onClose, onSaved, show }) {
     });
     setPhotoFile(null);
     setRemovePhoto(false);
+    setPickerNonce(0);
     setError('');
   }, [user]);
 
@@ -1647,12 +1679,14 @@ function EditUserModal({ user, lockRole, onClose, onSaved, show }) {
         body.holiday_allowance = n;
       }
       await api.put(`/settings/users/${user.id}`, body);
+      let photoResult = null;
       if (photoFile) {
-        await uploadUserPhoto(user.id, photoFile);
+        photoResult = await uploadUserPhoto(user.id, photoFile);
       } else if (removePhoto && user.avatar_file) {
         await api.del(`/settings/users/${user.id}/avatar`);
+        photoResult = { avatar_file: null };
       }
-      onSaved();
+      onSaved(photoResult);
     } catch (err) { showFormError(setError, show, err.message); }
     finally { setSaving(false); }
   };
@@ -1705,15 +1739,17 @@ function EditUserModal({ user, lockRole, onClose, onSaved, show }) {
             existingSrc={!removePhoto ? avatarUrl(user) : null}
             file={photoFile}
             busy={busy}
+            pickerKey={`edit-${user?.id || 'user'}-${pickerNonce}`}
             onFile={(next, err) => {
               if (err) { showFormError(setError, show, err); return; }
               setError('');
-              setPhotoFile(next);
               setRemovePhoto(false);
+              setPhotoFile(next);
             }}
             onRemove={() => {
               setPhotoFile(null);
               setRemovePhoto(true);
+              setPickerNonce((n) => n + 1);
               setError('');
             }}
           />

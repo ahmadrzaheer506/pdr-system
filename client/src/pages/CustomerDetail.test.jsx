@@ -1172,8 +1172,34 @@ describe('CustomerDetail type (requirement 2.1)', () => {
     expect(screen.getByText(/VAT Act 1994 Section 55A/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /INV-2026-0010/i }));
     expect(await screen.findByRole('note')).toHaveTextContent(/VAT Act 1994 Section 55A/);
-    expect(screen.getByText(/frozen on sent and paid/i)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/invoice sent/i);
+    expect(screen.getByRole('status')).toHaveTextContent(/already been sent to the customer/i);
     expect(screen.getByRole('link', { name: /open lead/i })).toHaveAttribute('href', '/leads/9?from=customer&lead=40');
+  });
+
+  it('opens the invoice editor from the Edit button', async () => {
+    const user = userEvent.setup();
+    api.get.mockImplementation((path) => {
+      if (String(path).includes('/settings/users')) {
+        return Promise.resolve({ users: [] });
+      }
+      return Promise.resolve({
+        ...DETAIL,
+        invoices: [{
+          id: 12,
+          ref: 'INV-2026-0015',
+          customer_id: 9,
+          lead_id: 40,
+          status: 'draft',
+          total: 420,
+          items: [{ description: 'Roof repair', qty: 1, unit: 'each', unit_price: 350, line_net: 350 }],
+        }],
+      });
+    });
+    renderDetail();
+    expect(await screen.findByText('INV-2026-0015')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^edit$/i }));
+    expect(await screen.findByText(/edit the wording that prints on the pdf/i)).toBeInTheDocument();
   });
 
   it('downloads an invoice PDF from the invoices card without sending (requirement 11.3)', async () => {

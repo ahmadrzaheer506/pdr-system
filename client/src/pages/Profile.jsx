@@ -172,6 +172,7 @@ export default function Profile() {
       <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
         <div className="flex flex-col sm:flex-row sm:items-center gap-5">
           <PhotoUploadButton
+            key={user.avatar_file || 'none'}
             accept="image/png,image/jpeg"
             disabled={photoBusy}
             ariaLabel="profile photo"

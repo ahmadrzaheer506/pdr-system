@@ -223,15 +223,34 @@ describe('GET /api/invoices', () => {
       job_id: 7,
       ref: 'INV-2026-0009',
       Customer: { name: 'Fiona Whitmore' },
-      Job: { id: 7, lead_id: 14 },
+      Job: { id: 7, lead_id: 14, Lead: { id: 14, ref: 'L-0014' } },
       toJSON() { return { ...this }; },
     }]);
 
     const res = await request(app).get('/api/invoices');
     expect(res.status).toBe(200);
     expect(res.body.invoices[0].lead_id).toBe(14);
+    expect(res.body.invoices[0].lead_ref).toBe('L-0014');
     expect(res.body.invoices[0].customer_name).toBe('Fiona Whitmore');
     expect(res.body.invoices[0].Job).toBeUndefined();
+  });
+
+  test('lists an invoice when the job has no lead', async () => {
+    Invoice.findAll.mockResolvedValue([{
+      id: 12,
+      customer_id: 25,
+      job_id: 7,
+      ref: 'INV-2026-0009',
+      Customer: { name: 'Fiona Whitmore' },
+      Job: { id: 7, lead_id: null, Lead: null },
+      toJSON() { return { ...this }; },
+    }]);
+
+    const res = await request(app).get('/api/invoices');
+    expect(res.status).toBe(200);
+    expect(res.body.invoices[0].lead_id).toBeNull();
+    expect(res.body.invoices[0].lead_ref).toBeNull();
+    expect(res.body.invoices[0].customer_name).toBe('Fiona Whitmore');
   });
 
   test('rejects an invalid created_from date', async () => {
@@ -299,6 +318,61 @@ describe('PUT /api/invoices/:id/tax (requirement 11.2)', () => {
     Customer.findByPk.mockResolvedValue({ id: 5, customer_type: 'commercial' });
     const res = await request(app).put('/api/invoices/12/tax').send({ cis_applies: false });
     expect(res.status).toBe(400);
+  });
+});
+
+describe('PUT /api/invoices/:id/lines', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    Job.findByPk.mockResolvedValue(null);
+    Quote.findByPk.mockResolvedValue(null);
+    JobVariation.findAll.mockResolvedValue([]);
+  });
+
+  test('saves multiline wording on a draft and clears the stored PDF', async () => {
+    const row = {
+      id: 12,
+      ref: 'INV-2026-0019',
+      customer_id: 5,
+      job_id: 7,
+      status: 'draft',
+      items: [{ description: 'Slipped slates', qty: 1, unit_price: 445, vat_code: 'standard', kind: 'labour' }],
+      toJSON() { return { ...this }; },
+      update: jest.fn(async function patch(fields) { Object.assign(this, fields); }),
+    };
+    Invoice.findByPk.mockResolvedValue(row);
+    Customer.findByPk.mockResolvedValue({ id: 5, name: 'Diane', customer_type: 'domestic' });
+    Job.findByPk.mockResolvedValue({ id: 7, quote_id: 9 });
+    const quoteUpdate = jest.fn();
+    Quote.findByPk.mockResolvedValue({
+      items: [{ description: 'Slipped slates', qty: 1, unit_price: 445, vat_code: 'standard', kind: 'labour' }],
+      update: quoteUpdate,
+    });
+
+    const res = await request(app).put('/api/invoices/12/lines').send({
+      items: [{ description: 'Installed x3 slates\nTower scaffolding erected' }],
+    });
+    expect(res.status).toBe(200);
+    expect(row.items[0].description).toBe('Installed x3 slates\nTower scaffolding erected');
+    expect(row.items[0].unit_price).toBe(445);
+    expect(row.pdf_file).toBeNull();
+    expect(res.body.synced.quote).toBe(true);
+    expect(quoteUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      items: [expect.objectContaining({ description: 'Installed x3 slates\nTower scaffolding erected' })],
+    }));
+  });
+
+  test('does not rewrite lines on a sent invoice', async () => {
+    Invoice.findByPk.mockResolvedValue({
+      id: 12, status: 'sent', customer_id: 5, items: [{ description: 'Slipped slates', qty: 1, unit_price: 445 }],
+      update: jest.fn(),
+    });
+    Customer.findByPk.mockResolvedValue({ id: 5, name: 'Diane' });
+    const res = await request(app).put('/api/invoices/12/lines').send({
+      items: [{ description: 'Installed x3 slates' }],
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/draft invoice/);
   });
 });
 

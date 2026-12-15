@@ -310,8 +310,8 @@ describe('POST/DELETE /api/auth/avatar', () => {
       .set('X-CSRF-Token', csrfFrom(loginRes))
       .attach('file', Buffer.from('png-bytes'), { filename: 'me.png', contentType: 'image/png' });
     expect(res.status).toBe(200);
-    expect(res.body.user.avatar_file).toBe('avatar-1.png');
-    expect(user.avatar_file).toBe('avatar-1.png');
+    expect(res.body.user.avatar_file).toMatch(/^avatar-1-\d+-\d+\.png$/);
+    expect(user.avatar_file).toBe(res.body.user.avatar_file);
   });
 
   test('rejects a non-image upload', async () => {
@@ -344,6 +344,39 @@ describe('POST/DELETE /api/auth/avatar', () => {
     const res = await agent.get('/api/auth/avatar?user=4');
     expect(res.status).toBe(200);
     expect(send).toHaveBeenCalledWith(expect.anything(), 4, 'avatar-4.png');
+    send.mockRestore();
+  });
+
+  test('GET /avatar for the signed-in user uses the current avatar_file from the session user', async () => {
+    const admin = stubUser({ id: 1, avatar_file: 'avatar-1-new.png' });
+    User.findOne.mockResolvedValue(admin);
+    User.findByPk.mockResolvedValue(admin);
+    const send = jest.spyOn(avatars, 'sendAvatar').mockImplementation((res) => res.status(200).type('image/png').send('ok'));
+    const agent = request.agent(app);
+    await agent.post('/api/auth/login').send({
+      email: 'paul@pauldouglasroofing.co.uk',
+      password: 'password123',
+    });
+    const res = await agent.get('/api/auth/avatar');
+    expect(res.status).toBe(200);
+    expect(send).toHaveBeenCalledWith(expect.anything(), 1, 'avatar-1-new.png');
+    send.mockRestore();
+  });
+
+  test('GET /avatar returns 404 when that user has no photo', async () => {
+    const admin = stubUser({ id: 1, avatar_file: 'avatar-1.png' });
+    const staff = { id: 4, avatar_file: null };
+    User.findOne.mockResolvedValue(admin);
+    User.findByPk.mockImplementation(async (id) => (Number(id) === 4 ? staff : admin));
+    const send = jest.spyOn(avatars, 'sendAvatar').mockImplementation((res) => res.status(200).type('image/png').send('ok'));
+    const agent = request.agent(app);
+    await agent.post('/api/auth/login').send({
+      email: 'paul@pauldouglasroofing.co.uk',
+      password: 'password123',
+    });
+    const res = await agent.get('/api/auth/avatar?user=4');
+    expect(res.status).toBe(404);
+    expect(send).not.toHaveBeenCalled();
     send.mockRestore();
   });
 });

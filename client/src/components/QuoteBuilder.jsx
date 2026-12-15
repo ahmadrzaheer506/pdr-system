@@ -346,7 +346,7 @@ export default function QuoteBuilder({ open, onClose, customerId, customer, lead
                           vat_code: it.vat_code,
                           kind: it.kind,
                         }}
-                        placeholder="Search or type an item"
+                        placeholder="Search the catalogue, or type the work — extra lines are fine"
                         required
                       />
                       <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-5">
@@ -659,7 +659,8 @@ export default function QuoteBuilder({ open, onClose, customerId, customer, lead
               <label className="label">Provisional sums</label>
               {form.provisional_sums.map((ps, i) => (
                 <div key={i} className="grid grid-cols-[1fr_90px_28px] gap-2 mb-1.5">
-                  <input className="input !py-1.5 !text-sm" value={ps.description} placeholder="e.g. Rotten rafter feet, if found"
+                  <textarea className="input !py-1.5 !text-sm min-h-[3.25rem] resize-y" rows={2} value={ps.description} placeholder="e.g. Rotten rafter feet, if found"
+                    aria-label={`Provisional sum ${i + 1}`}
                     onChange={(e) => { const n = [...form.provisional_sums]; n[i] = { ...n[i], description: e.target.value }; set('provisional_sums', n); }} />
                   <input className="input !py-1.5 !text-sm" type="number" value={ps.amount} placeholder="£"
                     aria-label={`Provisional sum amount ${i + 1}`}
@@ -684,7 +685,8 @@ export default function QuoteBuilder({ open, onClose, customerId, customer, lead
               <label className="label">Optional extras</label>
               {form.optional_extras.map((ex, i) => (
                 <div key={i} className="grid grid-cols-[1fr_90px_28px] gap-2 mb-1.5">
-                  <input className="input !py-1.5 !text-sm" value={ex.description} placeholder="e.g. Supply & fit Velux window"
+                  <textarea className="input !py-1.5 !text-sm min-h-[3.25rem] resize-y" rows={2} value={ex.description} placeholder="e.g. Supply & fit Velux window"
+                    aria-label={`Optional extra ${i + 1}`}
                     onChange={(e) => { const n = [...form.optional_extras]; n[i] = { ...n[i], description: e.target.value }; set('optional_extras', n); }} />
                   <input className="input !py-1.5 !text-sm" type="number" value={ex.amount} placeholder="£"
                     aria-label={`Optional extra amount ${i + 1}`}

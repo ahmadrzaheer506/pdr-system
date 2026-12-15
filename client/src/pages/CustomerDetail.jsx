@@ -389,10 +389,12 @@ export default function CustomerDetail() {
         invoice={openInvoice}
         from={params.get('from') || 'customer'}
         onClose={() => setOpenInvoice(null)}
-        onSaved={(updated) => {
+        onSaved={(updated, info) => {
           setOpenInvoice(updated);
           load();
-          show('VAT and CIS saved');
+          show(info?.kind === 'lines'
+            ? (info.synced?.quote ? 'Descriptions saved on the invoice and quote' : 'Invoice descriptions saved')
+            : 'VAT and CIS saved');
         }}
         onSent={(result) => {
           load();
@@ -1355,6 +1357,9 @@ function InvoicesCard({ invoices, customer, lead, onOpen, onPay, onChanged, show
             )}
             {i.status !== 'paid' && i.due_date && <div className="text-xs text-slate-500 mt-0.5">Due {fmtDate(i.due_date)}</div>}
             <div className="flex flex-wrap gap-1.5 mt-2">
+              <button type="button" onClick={() => onOpen(i)} className="btn-ghost !py-1 !px-2 text-xs inline-flex items-center gap-1">
+                <Pencil size={12} /> Edit
+              </button>
               <InvoiceSendButtons
                 status={i.status}
                 canWhatsApp={invoiceCanSendWhatsApp(customer, lead)}
