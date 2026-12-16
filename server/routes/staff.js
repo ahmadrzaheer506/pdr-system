@@ -18,7 +18,7 @@ const { listWhere } = require('../taskList');
 const { assignedTaskIds, publicAssignees } = require('../taskAssignees');
 const visitAssignees = require('../appointmentAssignees');
 const { completeVisit } = require('../services/taskEngine');
-const { safeNotify, notifyJobChatMessage, markJobChatRead, unreadJobChatCounts } = require('../notifications');
+const { safeNotify, notifyJobChatMessage, notifyJobUpdate, actorFirstName, chatPreview, markJobChatRead, markJobUpdatesRead, unreadJobChatCounts } = require('../notifications');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -35,7 +35,7 @@ function uniqueStaffCrew(slots) {
 }
 
 async function staffJobOrDeny(req, res) {
-  const jb = await Job.findByPk(req.params.id, { attributes: ['id', 'customer_id', 'title'] });
+  const jb = await Job.findByPk(req.params.id, { attributes: ['id', 'customer_id', 'title', 'notes'] });
   if (!jb) {
     res.status(404).json({ error: 'Job not found' });
     return null;
@@ -261,6 +261,7 @@ router.get('/jobs/:id', asyncHandler(async (req, res) => {
   const kit = await jobKit.attachJobKit(job);
   const withFiles = await jobFiles.attachJobFiles(kit);
   await markJobChatRead(req.user.id, jb.id);
+  await markJobUpdatesRead(req.user.id, jb.id);
   res.json({ job: toPublicStaffJob(withFiles), messages });
 }));
 
@@ -268,8 +269,19 @@ router.put('/jobs/:id', asyncHandler(async (req, res) => {
   const jb = await staffJobOrDeny(req, res);
   if (!jb) return;
   if (req.body?.notes === undefined) return res.status(400).json({ error: 'notes is required' });
-  await jb.update({ notes: jobFiles.normaliseJobNotes(req.body.notes) });
+  const next = jobFiles.normaliseJobNotes(req.body.notes);
+  const prev = jobFiles.normaliseJobNotes(jb.notes);
+  await jb.update({ notes: next });
   await logActivity(jb.customer_id, req.user.id, 'job_updated', `Job "${jb.title}" updated`, 'job', jb.id);
+  if (next && next !== prev) {
+    await safeNotify(() => notifyJobUpdate({
+      job: jb,
+      excludeId: req.user.id,
+      message: `${actorFirstName(req.user.name)} left an internal note on ${jb.title || 'a job'}: ${chatPreview(next)}`,
+      entity_type: 'job_notes',
+      entity_id: jb.id,
+    }));
+  }
   res.json({ ok: true });
 }));
 
@@ -342,6 +354,13 @@ router.post('/jobs/:id/checklist', asyncHandler(async (req, res) => {
   const result = await jobKit.addChecklistItem(jb.id, req.body || {});
   if (!result.error) {
     await logActivity(jb.customer_id, req.user.id, 'job_checklist', `Checklist item added on "${jb.title}"`, 'job', jb.id);
+    await safeNotify(() => notifyJobUpdate({
+      job: jb,
+      excludeId: req.user.id,
+      message: `${actorFirstName(req.user.name)} added a checklist item on ${jb.title || 'a job'}`,
+      entity_type: 'job_checklist',
+      entity_id: result.item?.id || jb.id,
+    }));
   }
   return jobKit.sendKitResult(res, result);
 }));
@@ -349,7 +368,17 @@ router.post('/jobs/:id/checklist', asyncHandler(async (req, res) => {
 router.put('/jobs/:id/checklist/:itemId', asyncHandler(async (req, res) => {
   const jb = await staffJobOrDeny(req, res);
   if (!jb) return;
-  return jobKit.sendKitResult(res, await jobKit.updateChecklistItem(jb.id, req.params.itemId, req.body || {}));
+  const result = await jobKit.updateChecklistItem(jb.id, req.params.itemId, req.body || {});
+  if (!result.error && result.done_changed && result.item?.done) {
+    await safeNotify(() => notifyJobUpdate({
+      job: jb,
+      excludeId: req.user.id,
+      message: `${actorFirstName(req.user.name)} ticked a checklist item on ${jb.title || 'a job'}`,
+      entity_type: 'job_checklist',
+      entity_id: result.item.id,
+    }));
+  }
+  return jobKit.sendKitResult(res, result);
 }));
 
 router.delete('/jobs/:id/checklist/:itemId', asyncHandler(async (req, res) => {
@@ -368,6 +397,15 @@ router.post('/jobs/:id/files', jobFiles.handleUpload, asyncHandler(async (req, r
   const result = await jobFiles.addFile(jb.id, req.user.id, req.file, req.body?.stage);
   if (!result.error) {
     await logActivity(jb.customer_id, req.user.id, 'job_file', `File added on "${jb.title}"`, 'job', jb.id);
+    if (result.file?.stage) {
+      await safeNotify(() => notifyJobUpdate({
+        job: jb,
+        excludeId: req.user.id,
+        message: `${actorFirstName(req.user.name)} uploaded a site photo on ${jb.title || 'a job'}`,
+        entity_type: 'job_file',
+        entity_id: result.file.id,
+      }));
+    }
   }
   return jobFiles.sendResult(res, result);
 }));

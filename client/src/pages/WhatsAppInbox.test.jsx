@@ -140,16 +140,16 @@ describe('WhatsApp inbox', () => {
     vi.unstubAllGlobals();
   });
 
-  it('keeps Convert and Not a lead visible as full-width chat actions on tablet', async () => {
+  it('keeps Convert and Not a lead as compact header actions', async () => {
     const user = userEvent.setup();
     renderInbox();
     expect(await screen.findByRole('button', { name: /^Not a lead/ })).toBeInTheDocument();
     await user.click(await screen.findByText('Luigi'));
     const convert = await screen.findByRole('button', { name: /convert to lead/i });
     const notLead = screen.getByRole('button', { name: 'Mark as not a lead' });
-    expect(convert.className).toMatch(/min-h-11/);
-    expect(notLead.className).toMatch(/min-h-11/);
-    expect(notLead.className).not.toMatch(/sm:flex-none/);
+    expect(convert.className).not.toMatch(/flex-1/);
+    expect(notLead.className).not.toMatch(/flex-1/);
+    expect(convert.className).toMatch(/text-sm/);
     expect(screen.getByRole('button', { name: 'Back to chats' }).className).toMatch(/lg:hidden/);
   });
 

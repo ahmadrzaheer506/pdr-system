@@ -96,6 +96,7 @@ describe('PUT /api/jobs/:id/status (requirement 7.2)', () => {
     const res = await request(app).put('/api/jobs/4/status').send({ status: 'IN_PROGRESS' });
     expect(res.status).toBe(200);
     expect(row.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'IN_PROGRESS' }));
+    expect(jobLifecycle.onJobStatusAdvanced).toHaveBeenCalledWith(row, 'IN_PROGRESS', 1);
   });
 
   test('rejects moving backwards', async () => {
@@ -299,6 +300,132 @@ describe('PUT /api/jobs/:id required_skills (requirement 7.2)', () => {
     expect(row.update).toHaveBeenCalledWith({
       required_skills: [{ skill_id: 1, level: 'advanced' }],
     });
+  });
+});
+
+describe('job update notifications (notes, photos, checklist, variations)', () => {
+  const { Notification, User, JobDayAssignment } = require('../models');
+
+  function mockJobTeam() {
+    User.findAll.mockImplementation(async (opts) => {
+      const attrs = opts?.attributes || [];
+      if (attrs.length === 1 && attrs[0] === 'id') return [{ id: 1 }, { id: 2 }];
+      return [
+        { id: 1, role: 'ADMIN', notification_prefs: { in_app: {} } },
+        { id: 2, role: 'OFFICE', notification_prefs: { in_app: {} } },
+        { id: 4, role: 'STAFF', notification_prefs: { in_app: {} } },
+      ];
+    });
+    JobDayAssignment.findAll.mockResolvedValue([{ user_id: 4 }]);
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockJobTeam();
+  });
+
+  afterEach(() => {
+    User.findAll.mockReset();
+    User.findAll.mockResolvedValue([]);
+    JobDayAssignment.findAll.mockResolvedValue([]);
+  });
+
+  test('internal notes notify office and crew, not the sender', async () => {
+    const row = { id: 4, title: 'Re-roof', customer_id: 9, notes: null, update: jest.fn() };
+    Job.findByPk.mockResolvedValue(row);
+    const res = await request(app).put('/api/jobs/4').send({ notes: 'Tiles on the van' });
+    expect(res.status).toBe(200);
+    const rows = Notification.bulkCreate.mock.calls[0][0];
+    expect(rows.every((n) => n.kind === 'job_update')).toBe(true);
+    expect(rows.map((n) => n.user_id).sort()).toEqual([2, 4]);
+    expect(rows[0].message).toMatch(/internal note on Re-roof: Tiles on the van/);
+  });
+
+  test('required skills and materials do not notify', async () => {
+    const { JobMaterialLine } = require('../models');
+    const row = { id: 4, title: 'Re-roof', customer_id: 9, update: jest.fn() };
+    Job.findByPk.mockResolvedValue(row);
+    const skills = await request(app).put('/api/jobs/4').send({
+      required_skills: [{ skill_id: 1, level: 'advanced' }],
+    });
+    expect(skills.status).toBe(200);
+    expect(Notification.bulkCreate).not.toHaveBeenCalled();
+
+    JobMaterialLine.max.mockResolvedValue(-1);
+    JobMaterialLine.create.mockResolvedValue({
+      id: 11, job_id: 4, description: 'Slate', qty: 20, unit: 'm²', status: 'needed', sort_order: 0,
+    });
+    const materials = await request(app).post('/api/jobs/4/materials').send({ description: 'Slate', qty: 20, unit: 'm²' });
+    expect(materials.status).toBe(200);
+    expect(Notification.bulkCreate).not.toHaveBeenCalled();
+  });
+
+  test('variations notify the job team', async () => {
+    const { JobVariation } = require('../models');
+    Job.findByPk.mockResolvedValue({ id: 4, title: 'Re-roof', customer_id: 9 });
+    JobVariation.max.mockResolvedValue(-1);
+    JobVariation.create.mockResolvedValue({
+      id: 2, job_id: 4, description: 'Lead soakers', amount: 180, sort_order: 0,
+    });
+    const res = await request(app).post('/api/jobs/4/variations').send({ description: 'Lead soakers', amount: 180 });
+    expect(res.status).toBe(200);
+    expect(Notification.bulkCreate).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'job_update', user_id: 2, entity_type: 'job_variation' }),
+        expect.objectContaining({ kind: 'job_update', user_id: 4 }),
+      ]),
+      expect.anything(),
+    );
+  });
+
+  test('schedule date changes notify; same notes do not', async () => {
+    const row = {
+      id: 4,
+      title: 'Re-roof',
+      customer_id: 9,
+      notes: 'Tiles on',
+      start_date: '2026-09-24',
+      end_date: '2026-09-24',
+      start_time: null,
+      end_time: null,
+      status: 'SCHEDULED',
+      update: jest.fn(async function patch(fields) { Object.assign(this, fields); }),
+      reload: jest.fn(),
+    };
+    Job.findByPk.mockResolvedValue(row);
+    const sameNotes = await request(app).put('/api/jobs/4').send({ notes: 'Tiles on' });
+    expect(sameNotes.status).toBe(200);
+    expect(Notification.bulkCreate).not.toHaveBeenCalled();
+
+    const dated = await request(app).put('/api/jobs/4').send({ start_date: '2026-09-26', end_date: '2026-09-26' });
+    expect(dated.status).toBe(200);
+    expect(Notification.bulkCreate).toHaveBeenCalled();
+    expect(Notification.bulkCreate.mock.calls[0][0][0].message).toMatch(/changed the schedule on Re-roof/);
+  });
+
+  test('does not treat the same calendar day as a schedule change when dates are Date objects', async () => {
+    const row = {
+      id: 4,
+      title: 'Re-roof',
+      customer_id: 9,
+      notes: null,
+      start_date: new Date('2026-09-24T00:00:00.000Z'),
+      end_date: new Date('2026-09-24T00:00:00.000Z'),
+      start_time: '08:00:00',
+      end_time: '16:30:00',
+      status: 'SCHEDULED',
+      update: jest.fn(),
+      reload: jest.fn(),
+    };
+    Job.findByPk.mockResolvedValue(row);
+    const res = await request(app).put('/api/jobs/4').send({
+      start_date: '2026-09-24',
+      end_date: '2026-09-24',
+      start_time: '08:00',
+      end_time: '16:30',
+    });
+    expect(res.status).toBe(200);
+    expect(Notification.bulkCreate).not.toHaveBeenCalled();
   });
 });
 

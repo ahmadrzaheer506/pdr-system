@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowUpRight, CalendarDays, CalendarOff, Check, Loader2, MapPin, MessageSquare, Pencil, Receipt, Send, Users, Wrench, X,
 } from 'lucide-react';
@@ -71,6 +71,42 @@ const STATUS_COPY = {
 
 function statusButtonName(status) {
   return String(status || '').replace('_', ' ');
+}
+
+function contactSnapshot(job) {
+  return {
+    site_id: job?.site_id || '',
+    phone_id: job?.phone_id || '',
+    email_id: job?.email_id || '',
+  };
+}
+
+function skillSnapshot(list) {
+  return (list || [])
+    .map((row) => `${Number(row.skill_id || row.id)}:${String(row.level || 'competent')}`)
+    .sort()
+    .join('|');
+}
+
+function idsSnapshot(list) {
+  return (list || []).map(Number).filter((n) => Number.isFinite(n)).sort((a, b) => a - b).join(',');
+}
+
+function sameContacts(a, b) {
+  return String(a?.site_id || '') === String(b?.site_id || '')
+    && String(a?.phone_id || '') === String(b?.phone_id || '')
+    && String(a?.email_id || '') === String(b?.email_id || '');
+}
+
+function dirtySummary({ contactsDirty, skillsDirty, crewDirty }) {
+  const parts = [];
+  if (contactsDirty) parts.push('site, phone & email');
+  if (skillsDirty) parts.push('required skills');
+  if (crewDirty) parts.push('crew');
+  if (parts.length === 0) return '';
+  if (parts.length === 1) return parts[0];
+  if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
+  return `${parts[0]}, ${parts[1]}, and ${parts[2]}`;
 }
 
 function statusTitle(status) {
@@ -257,6 +293,7 @@ function JobInvoiceCard({ invoiceId, invoiceRef, saving, onCreate }) {
 }
 
 export default function JobModal({ jobId, crewDate, onClose, onChanged, staff = [], jobs = [], holidays: holidayRows = [], from = 'schedule', focusChat = false }) {
+  const navigate = useNavigate();
   const [job, setJob] = useState(null);
   const [messages, setMessages] = useState([]);
   const [crew, setCrew] = useState([]);
@@ -284,6 +321,8 @@ export default function JobModal({ jobId, crewDate, onClose, onChanged, staff = 
   const [pendingStatus, setPendingStatus] = useState(null);
   const [savingPriority, setSavingPriority] = useState(false);
   const [editingPriority, setEditingPriority] = useState(false);
+  const [leavePrompt, setLeavePrompt] = useState(null);
+  const [savingDirty, setSavingDirty] = useState(false);
   const crewPanelRef = useRef(null);
   const chatPanelRef = useRef(null);
   const crewDateRef = useRef(crewDate);
@@ -310,7 +349,7 @@ export default function JobModal({ jobId, crewDate, onClose, onChanged, staff = 
       email_id: d.job.email_id || '',
     });
   }).catch((err) => setError(err.message));
-  useEffect(() => { if (jobId) { setCrewWarnings([]); setInvoiceNote(''); setEditingPriority(false); load(); } }, [jobId]);
+  useEffect(() => { if (jobId) { setCrewWarnings([]); setInvoiceNote(''); setEditingPriority(false); setLeavePrompt(null); load(); } }, [jobId]);
   useEffect(() => {
     if (!focusChat || !job) return undefined;
     const node = chatPanelRef.current;
@@ -397,14 +436,26 @@ export default function JobModal({ jobId, crewDate, onClose, onChanged, staff = 
       });
       setCrewConflicts([]);
       setCrewWarnings(result.warnings || []);
+      setJob((current) => {
+        if (!current) return current;
+        const others = (current.day_assignments || []).filter((row) => parseIsoDate(row.work_date) !== crewDay);
+        const assigned = (crew || []).map((uid) => ({ work_date: crewDay, user_id: uid }));
+        return {
+          ...current,
+          ...(nextDates || {}),
+          day_assignments: [...others, ...assigned],
+        };
+      });
       onChanged();
       load();
+      return true;
     } catch (err) {
       if (err.status === 409 && err.data?.needs_confirm) {
         setCrewConflicts(err.data.conflicts || []);
-        return;
+        return false;
       }
       setError(err.message);
+      return false;
     } finally {
       setSavingCrew(false);
     }
@@ -432,8 +483,8 @@ export default function JobModal({ jobId, crewDate, onClose, onChanged, staff = 
     setNeedsDriver(on);
     try {
       await api.put(`/jobs/${jobId}`, { needs_driver: on });
+      setJob((current) => (current ? { ...current, needs_driver: on } : current));
       onChanged();
-      load();
     } catch (err) {
       setNeedsDriver(!on);
       setError(err.message);
@@ -449,6 +500,9 @@ export default function JobModal({ jobId, crewDate, onClose, onChanged, staff = 
         required_skills: skills,
         job_type_id: jobTypeId || null,
       });
+      setJob((current) => (current
+        ? { ...current, required_skills: skills, job_type_id: jobTypeId || null }
+        : current));
       onChanged();
       load();
     } catch (err) { setError(err.message); }
@@ -463,6 +517,14 @@ export default function JobModal({ jobId, crewDate, onClose, onChanged, staff = 
         phone_id: contacts.phone_id || null,
         email_id: contacts.email_id || null,
       });
+      setJob((current) => (current
+        ? {
+          ...current,
+          site_id: contacts.site_id || null,
+          phone_id: contacts.phone_id || null,
+          email_id: contacts.email_id || null,
+        }
+        : current));
       onChanged();
       load();
     } catch (err) { setError(err.message); }
@@ -577,6 +639,141 @@ export default function JobModal({ jobId, crewDate, onClose, onChanged, staff = 
     }
   };
 
+  const contactsDirty = !!job && !sameContacts(contacts, contactSnapshot(job));
+  const skillsDirty = !!job && (
+    skillSnapshot(skills) !== skillSnapshot(job.required_skills)
+    || String(jobTypeId || '') !== String(job.job_type_id || '')
+  );
+  const crewDirty = !!job && !!crewDay && idsSnapshot(crew) !== idsSnapshot(crewIdsForDate(job, crewDay));
+  const isDirty = contactsDirty || skillsDirty || crewDirty;
+  const dirtyLabel = dirtySummary({ contactsDirty, skillsDirty, crewDirty });
+  const leaveBusy = savingDirty || savingContacts || savingSkills || savingCrew;
+
+  const discardDirty = () => {
+    if (!job) return;
+    setContacts(contactSnapshot(job));
+    setSkills(Array.isArray(job.required_skills) ? job.required_skills : []);
+    setJobTypeId(job.job_type_id || '');
+    setCrew(crewIdsForDate(job, crewDay));
+    setCrewConflicts([]);
+  };
+
+  const finishLeavePrompt = (prompt) => {
+    const next = prompt || null;
+    setLeavePrompt(null);
+    if (!next || next.type === 'stay') return;
+    if (next.type === 'close') {
+      onClose();
+      return;
+    }
+    if (next.type === 'lead') {
+      onClose();
+      if (next.href) navigate(next.href);
+      return;
+    }
+    if (next.type === 'crew-day' && next.iso) {
+      setCrewDay(next.iso);
+      setCrew(crewIdsForDate(job, next.iso));
+    }
+  };
+
+  const persistDirty = async () => {
+    if (!job || !isDirty) return true;
+    setSavingDirty(true);
+    setError('');
+    try {
+      if (contactsDirty) {
+        setSavingContacts(true);
+        await api.put(`/jobs/${jobId}`, {
+          site_id: contacts.site_id || null,
+          phone_id: contacts.phone_id || null,
+          email_id: contacts.email_id || null,
+        });
+        setJob((current) => (current
+          ? {
+            ...current,
+            site_id: contacts.site_id || null,
+            phone_id: contacts.phone_id || null,
+            email_id: contacts.email_id || null,
+          }
+          : current));
+        setSavingContacts(false);
+      }
+      if (skillsDirty) {
+        setSavingSkills(true);
+        await api.put(`/jobs/${jobId}`, {
+          required_skills: skills,
+          job_type_id: jobTypeId || null,
+        });
+        setJob((current) => (current
+          ? { ...current, required_skills: skills, job_type_id: jobTypeId || null }
+          : current));
+        setSavingSkills(false);
+      }
+      if (crewDirty) {
+        const conflicts = crewSaveConflicts({
+          staff,
+          selectedIds: crew,
+          holidays: dayHolidays,
+          bookings: dayBookings,
+          dates: jobDays.length ? jobDays : [crewDay],
+          excludeJobId: job.id,
+        });
+        if (conflicts.length) {
+          setCrewConflicts(conflicts);
+          return false;
+        }
+        const saved = await writeCrew(false);
+        if (!saved) return false;
+      } else {
+        onChanged();
+      }
+      return true;
+    } catch (err) {
+      setError(err.message);
+      return false;
+    } finally {
+      setSavingDirty(false);
+      setSavingContacts(false);
+      setSavingSkills(false);
+    }
+  };
+
+  const requestClose = () => {
+    if (leavePrompt) return;
+    if (isDirty) {
+      setLeavePrompt({ type: 'close' });
+      return;
+    }
+    onClose();
+  };
+
+  const saveAndFinishLeave = async () => {
+    const prompt = leavePrompt || { type: 'stay' };
+    const saved = await persistDirty();
+    if (!saved) {
+      setLeavePrompt(null);
+      return;
+    }
+    finishLeavePrompt(prompt);
+  };
+
+  const discardAndFinishLeave = () => {
+    const prompt = leavePrompt || { type: 'stay' };
+    discardDirty();
+    finishLeavePrompt(prompt);
+  };
+
+  const pickCrewDay = (iso) => {
+    if (!iso || iso === crewDay) return;
+    if (crewDirty) {
+      setLeavePrompt({ type: 'crew-day', iso });
+      return;
+    }
+    setCrewDay(iso);
+    setCrew(crewIdsForDate(job, iso));
+  };
+
   const when = job?.start_date
     ? `${fmtDate(job.start_date)}${job.end_date && job.end_date !== job.start_date ? ` – ${fmtDate(job.end_date)}` : ''}${
       job.start_time && job.end_time ? ` · ${job.start_time}–${job.end_time}` : ''
@@ -593,7 +790,7 @@ export default function JobModal({ jobId, crewDate, onClose, onChanged, staff = 
     <>
     <Modal
       open={!!jobId}
-      onClose={onClose}
+      onClose={requestClose}
       title={job?.title || 'Job'}
       subtitle={subtitle}
       size="4xl"
@@ -601,13 +798,49 @@ export default function JobModal({ jobId, crewDate, onClose, onChanged, staff = 
       headerActions={leadHref ? (
         <Link
           to={leadHref}
-          onClick={onClose}
+          onClick={(event) => {
+            if (isDirty) {
+              event.preventDefault();
+              setLeavePrompt({ type: 'lead', href: leadHref });
+              return;
+            }
+            onClose();
+          }}
           className="btn-secondary !py-1.5 !px-2.5 text-xs inline-flex items-center gap-1"
         >
           Open lead
           <ArrowUpRight size={13} />
         </Link>
       ) : null}
+      footer={isDirty ? (
+        <div className="flex w-full flex-wrap items-center justify-between gap-2" role="status">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-amber-950">Unsaved changes</p>
+            <p className="text-xs text-amber-800/90">
+              {dirtyLabel ? `You changed ${dirtyLabel}. Save to keep them, or discard.` : 'Save to keep these edits, or discard.'}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              className="btn-secondary !py-1.5 !px-3 text-xs"
+              disabled={leaveBusy}
+              onClick={() => { discardDirty(); setLeavePrompt(null); }}
+            >
+              Discard
+            </button>
+            <button
+              type="button"
+              className="btn-primary !py-1.5 !px-3 text-xs"
+              disabled={leaveBusy}
+              onClick={() => persistDirty()}
+            >
+              {leaveBusy ? 'Saving…' : 'Save changes'}
+            </button>
+          </div>
+        </div>
+      ) : null}
+      footerClassName={isDirty ? 'border-amber-200 bg-amber-50 justify-between' : undefined}
     >
       {!job ? (
         error ? <Alert tone="error" role="alert">{error}</Alert>
@@ -788,7 +1021,7 @@ export default function JobModal({ jobId, crewDate, onClose, onChanged, staff = 
                   <button
                     type="button"
                     key={iso}
-                    onClick={() => { setCrewDay(iso); setCrew(crewIdsForDate(job, iso)); }}
+                    onClick={() => pickCrewDay(iso)}
                     className={`mb-px rounded-full px-3 py-1.5 text-xs font-medium transition ${
                       crewDay === iso ? 'bg-navy-900 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                     }`}
@@ -940,6 +1173,36 @@ export default function JobModal({ jobId, crewDate, onClose, onChanged, staff = 
       onCancel={() => { if (!savingCrew) setCrewConflicts([]); }}
       onConfirm={() => writeCrew(true)}
     />
+    <Modal
+      open={!!leavePrompt}
+      onClose={() => { if (!leaveBusy) setLeavePrompt(null); }}
+      title="Unsaved changes"
+      zClass="z-[140]"
+      footer={(
+        <>
+          <button type="button" className="btn-secondary" disabled={leaveBusy} onClick={discardAndFinishLeave}>
+            Discard
+          </button>
+          <button type="button" className="btn-secondary" disabled={leaveBusy} onClick={() => setLeavePrompt(null)}>
+            Keep editing
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={leaveBusy}
+            onClick={saveAndFinishLeave}
+          >
+            {leaveBusy ? 'Saving…' : 'Save changes'}
+          </button>
+        </>
+      )}
+    >
+      <p className="text-sm leading-relaxed text-slate-600">
+        {leavePrompt?.type === 'crew-day'
+          ? `You have unsaved crew for this day. Save before switching days, or discard those crew changes.`
+          : `You changed ${dirtyLabel || 'this job'} and have not saved. Save to keep the edits, or discard them.`}
+      </p>
+    </Modal>
     </>
   );
 }

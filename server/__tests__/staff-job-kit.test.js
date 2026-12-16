@@ -16,7 +16,7 @@ jest.mock('../services/timesheets', () => ({
 jest.mock('../models', () => ({
   Job: { findByPk: jest.fn(), findAll: jest.fn() },
   Customer: {},
-  User: {},
+  User: { findAll: jest.fn().mockResolvedValue([]) },
   JobAssignment: { findOne: jest.fn(), findAll: jest.fn() },
   JobDayAssignment: { findOne: jest.fn(), findAll: jest.fn().mockResolvedValue([]) },
   JobMessage: { findAll: jest.fn(), create: jest.fn() },

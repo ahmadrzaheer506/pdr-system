@@ -13,7 +13,7 @@ const jobVariations = require('../jobVariations');
 const jobDays = require('../jobDays');
 const crewAvailability = require('../crewAvailability');
 const crewNotifications = require('../crewNotifications');
-const { safeNotify, notifyJobChatMessage, markJobChatRead, unreadJobChatCounts } = require('../notifications');
+const { safeNotify, notifyJobChatMessage, notifyJobUpdate, actorFirstName, chatPreview, markJobChatRead, markJobUpdatesRead, unreadJobChatCounts } = require('../notifications');
 const { buildContext, validateProposal, proposalConflicts } = require('../services/schedulerEngine');
 const ai = require('../integrations/ai');
 const contacts = require('../customerContacts');
@@ -40,6 +40,21 @@ function mapJob(jobJson, catalogue = []) {
     ),
     needs_driver: !!jobJson.needs_driver,
   };
+}
+
+/** Dates may be DATEONLY strings or UTC-midnight Date; times may be HH:MM or HH:MM:SS. */
+function scheduleStamp(field, value) {
+  if (field === 'start_date' || field === 'end_date') return jobDays.toIsoDate(value) || '';
+  const text = String(value == null ? '' : value).trim();
+  if (!text) return '';
+  return text.slice(0, 5);
+}
+
+function scheduleFieldsChanged(updates, previous) {
+  return ['start_date', 'end_date', 'start_time', 'end_time'].some((key) => (
+    updates[key] !== undefined
+    && scheduleStamp(key, updates[key]) !== scheduleStamp(key, previous[key])
+  ));
 }
 
 router.get('/', asyncHandler(async (req, res) => {
@@ -237,12 +252,20 @@ router.get('/:id', asyncHandler(async (req, res) => {
     return o;
   });
   await markJobChatRead(req.user.id, jb.id);
+  await markJobUpdatesRead(req.user.id, jb.id);
   res.json({ job, messages });
 }));
 
 router.put('/:id', asyncHandler(async (req, res) => {
   const jb = await Job.findByPk(req.params.id);
   if (!jb) return res.status(404).json({ error: 'Job not found' });
+  const prevNotes = jobFiles.normaliseJobNotes(jb.notes);
+  const prevSchedule = {
+    start_date: jb.start_date,
+    end_date: jb.end_date,
+    start_time: jb.start_time,
+    end_time: jb.end_time,
+  };
   const fields = ['title', 'description', 'address', 'materials', 'value', 'start_date', 'end_date', 'start_time', 'end_time'];
   const updates = {};
   for (const f of fields) if (req.body[f] !== undefined) updates[f] = req.body[f];
@@ -314,6 +337,26 @@ router.put('/:id', asyncHandler(async (req, res) => {
   }
   await logActivity(jb.customer_id, req.user.id, 'job_updated', `Job "${jb.title}" updated`, 'job', jb.id);
   await calendarSync.syncJob(jb.id);
+  const who = actorFirstName(req.user.name);
+  const jobTitle = jb.title || 'a job';
+  if (updates.notes !== undefined && updates.notes && updates.notes !== prevNotes) {
+    await safeNotify(() => notifyJobUpdate({
+      job: jb,
+      excludeId: req.user.id,
+      message: `${who} left an internal note on ${jobTitle}: ${chatPreview(updates.notes)}`,
+      entity_type: 'job_notes',
+      entity_id: jb.id,
+    }));
+  }
+  if (scheduleFieldsChanged(updates, prevSchedule)) {
+    await safeNotify(() => notifyJobUpdate({
+      job: jb,
+      excludeId: req.user.id,
+      message: `${who} changed the schedule on ${jobTitle}`,
+      entity_type: 'job_schedule',
+      entity_id: jb.id,
+    }));
+  }
   res.json({ ok: true });
 }));
 
@@ -338,12 +381,6 @@ router.put('/:id/status', asyncHandler(async (req, res) => {
     }
   }
   await jb.update({ status, completed_at: status === 'COMPLETED' ? new Date() : jb.completed_at });
-  const cust = await Customer.findByPk(jb.customer_id, { attributes: ['stage'] });
-  const lead = await resolveLeadForCustomer(jb.customer_id, jb.lead_id);
-  const stage = lead?.stage || cust?.stage;
-  if (status === 'COMPLETED' && cust && !['COMPLETED', 'INVOICED', 'PAID'].includes(stage)) {
-    await setStage(jb.customer_id, 'COMPLETED', req.user.id, `Job "${jb.title}" completed`, { leadId: lead?.id || jb.lead_id });
-  }
   await jobLifecycle.onJobStatusAdvanced(jb, status, req.user.id);
   await logActivity(jb.customer_id, req.user.id, 'job_status', `Job "${jb.title}" → ${status}`, 'job', jb.id);
   res.json({ ok: true });
@@ -415,6 +452,13 @@ router.post('/:id/checklist/apply', asyncHandler(async (req, res) => {
   const result = await jobKit.applyChecklistTemplate(jb.id, req.body?.template_id);
   if (!result.error) {
     await logActivity(jb.customer_id, req.user.id, 'job_checklist', `Applied checklist on "${jb.title}"`, 'job', jb.id);
+    await safeNotify(() => notifyJobUpdate({
+      job: jb,
+      excludeId: req.user.id,
+      message: `${actorFirstName(req.user.name)} applied a checklist on ${jb.title || 'a job'}`,
+      entity_type: 'job_checklist',
+      entity_id: jb.id,
+    }));
   }
   return jobKit.sendKitResult(res, result);
 }));
@@ -425,6 +469,13 @@ router.post('/:id/checklist', asyncHandler(async (req, res) => {
   const result = await jobKit.addChecklistItem(jb.id, req.body || {});
   if (!result.error) {
     await logActivity(jb.customer_id, req.user.id, 'job_checklist', `Checklist item added on "${jb.title}"`, 'job', jb.id);
+    await safeNotify(() => notifyJobUpdate({
+      job: jb,
+      excludeId: req.user.id,
+      message: `${actorFirstName(req.user.name)} added a checklist item on ${jb.title || 'a job'}`,
+      entity_type: 'job_checklist',
+      entity_id: result.item?.id || jb.id,
+    }));
   }
   return jobKit.sendKitResult(res, result);
 }));
@@ -432,7 +483,17 @@ router.post('/:id/checklist', asyncHandler(async (req, res) => {
 router.put('/:id/checklist/:itemId', asyncHandler(async (req, res) => {
   const jb = await Job.findByPk(req.params.id);
   if (!jb) return res.status(404).json({ error: 'Job not found' });
-  return jobKit.sendKitResult(res, await jobKit.updateChecklistItem(jb.id, req.params.itemId, req.body || {}));
+  const result = await jobKit.updateChecklistItem(jb.id, req.params.itemId, req.body || {});
+  if (!result.error && result.done_changed && result.item?.done) {
+    await safeNotify(() => notifyJobUpdate({
+      job: jb,
+      excludeId: req.user.id,
+      message: `${actorFirstName(req.user.name)} ticked a checklist item on ${jb.title || 'a job'}`,
+      entity_type: 'job_checklist',
+      entity_id: result.item.id,
+    }));
+  }
+  return jobKit.sendKitResult(res, result);
 }));
 
 router.delete('/:id/checklist/:itemId', asyncHandler(async (req, res) => {
@@ -451,6 +512,15 @@ router.post('/:id/files', jobFiles.handleUpload, asyncHandler(async (req, res) =
   const result = await jobFiles.addFile(jb.id, req.user.id, req.file, req.body?.stage);
   if (!result.error) {
     await logActivity(jb.customer_id, req.user.id, 'job_file', `File added on "${jb.title}"`, 'job', jb.id);
+    if (result.file?.stage) {
+      await safeNotify(() => notifyJobUpdate({
+        job: jb,
+        excludeId: req.user.id,
+        message: `${actorFirstName(req.user.name)} uploaded a site photo on ${jb.title || 'a job'}`,
+        entity_type: 'job_file',
+        entity_id: result.file.id,
+      }));
+    }
   }
   return jobFiles.sendResult(res, result);
 }));
@@ -485,6 +555,13 @@ router.post('/:id/variations', asyncHandler(async (req, res) => {
   const result = await jobVariations.addVariation(jb.id, req.body || {});
   if (!result.error) {
     await logActivity(jb.customer_id, req.user.id, 'job_variation', `Variation added on "${jb.title}"`, 'job', jb.id);
+    await safeNotify(() => notifyJobUpdate({
+      job: jb,
+      excludeId: req.user.id,
+      message: `${actorFirstName(req.user.name)} added a variation on ${jb.title || 'a job'}`,
+      entity_type: 'job_variation',
+      entity_id: result.line?.id || jb.id,
+    }));
   }
   return jobVariations.sendResult(res, result);
 }));

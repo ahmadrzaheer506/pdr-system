@@ -43,7 +43,7 @@ jest.mock('../jobFiles', () => ({
 jest.mock('../models', () => ({
   Job: { findByPk: jest.fn(), findAll: jest.fn(), create: jest.fn() },
   Customer: { findByPk: jest.fn() },
-  User: {},
+  User: { findAll: jest.fn().mockResolvedValue([]) },
   JobAssignment: { destroy: jest.fn(), findOrCreate: jest.fn() },
   JobDayAssignment: { destroy: jest.fn(), findOrCreate: jest.fn(), findAll: jest.fn().mockResolvedValue([]), findOne: jest.fn() },
   JobMessage: { findAll: jest.fn(), create: jest.fn() },
@@ -54,6 +54,7 @@ jest.mock('../models', () => ({
   },
   JobFile: { findAll: jest.fn(), findOne: jest.fn(), create: jest.fn() },
   JobVariation: { findAll: jest.fn().mockResolvedValue([]), findOne: jest.fn(), create: jest.fn(), max: jest.fn() },
+  Notification: { bulkCreate: jest.fn().mockResolvedValue([]), findOne: jest.fn(), findAll: jest.fn(), update: jest.fn() },
   Invoice: { findOne: jest.fn().mockResolvedValue(null) },
   AiProposal: {},
 }));

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { Modal } from './ui.jsx';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -60,6 +61,161 @@ function initialCursor(value, min) {
 }
 
 /**
+ * Month grid shared by the field picker and the schedule “Go to date” modal.
+ */
+export function DatePickerCalendar({
+  value = '',
+  onPick,
+  min,
+  max,
+  showClear = false,
+  showToday = true,
+}) {
+  const [cursor, setCursor] = useState(() => initialCursor(value, min));
+
+  useEffect(() => {
+    setCursor(initialCursor(value, min));
+  }, [value, min]);
+
+  const cells = useMemo(() => monthCells(cursor.getFullYear(), cursor.getMonth()), [cursor]);
+  const monthKey = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}`;
+  const todayYmd = toYmd(todayDate());
+
+  const isDisabledDay = (date) => {
+    const ymd = toYmd(date);
+    if (min && ymd < min) return true;
+    if (max && ymd > max) return true;
+    return false;
+  };
+
+  const pick = (ymd) => {
+    if (ymd && min && ymd < min) return;
+    if (ymd && max && ymd > max) return;
+    onPick?.(ymd);
+  };
+
+  const shiftMonth = (delta) => {
+    setCursor((current) => new Date(current.getFullYear(), current.getMonth() + delta, 1));
+  };
+
+  const prevMonthBlocked = min && toYmd(new Date(cursor.getFullYear(), cursor.getMonth(), 0)) < min;
+  const nextMonthBlocked = max && toYmd(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1)) > max;
+
+  return (
+    <div data-datepicker-panel>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          aria-label="Previous month"
+          disabled={prevMonthBlocked}
+          className={`rounded-lg p-1.5 ${
+            prevMonthBlocked ? 'cursor-not-allowed text-slate-300' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
+          }`}
+          onClick={() => { if (!prevMonthBlocked) shiftMonth(-1); }}
+        >
+          <ChevronLeft size={16} />
+        </button>
+        <p className="text-sm font-semibold text-slate-800">
+          {MONTHS[cursor.getMonth()]} {cursor.getFullYear()}
+        </p>
+        <button
+          type="button"
+          aria-label="Next month"
+          disabled={nextMonthBlocked}
+          className={`rounded-lg p-1.5 ${
+            nextMonthBlocked ? 'cursor-not-allowed text-slate-300' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
+          }`}
+          onClick={() => { if (!nextMonthBlocked) shiftMonth(1); }}
+        >
+          <ChevronRight size={16} />
+        </button>
+      </div>
+      <div className="grid grid-cols-7 gap-0.5" data-calendar-month={monthKey}>
+        {WEEKDAYS.map((day) => (
+          <div key={day} className="py-1 text-center text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            {day}
+          </div>
+        ))}
+        {cells.map((date, i) => {
+          if (!date) return <div key={`empty-${i}`} />;
+          const ymd = toYmd(date);
+          const selected = ymd === value;
+          const isToday = ymd === todayYmd;
+          const blocked = isDisabledDay(date);
+          return (
+            <button
+              key={ymd}
+              type="button"
+              data-date={ymd}
+              disabled={blocked}
+              aria-label={formatDateLabel(ymd)}
+              aria-pressed={selected}
+              className={`h-9 rounded-lg text-sm transition-colors ${
+                selected
+                  ? 'bg-brand-500 font-semibold text-white'
+                  : blocked
+                    ? 'cursor-not-allowed text-slate-300'
+                    : isToday
+                      ? 'font-medium text-slate-900 ring-1 ring-inset ring-slate-300 hover:bg-slate-50'
+                      : 'text-slate-700 hover:bg-slate-50'
+              }`}
+              onClick={() => { if (!blocked) pick(ymd); }}
+            >
+              {date.getDate()}
+            </button>
+          );
+        })}
+      </div>
+      {(showToday || showClear) ? (
+        <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-2">
+          {showToday ? (
+            <button
+              type="button"
+              className="rounded-md px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              disabled={isDisabledDay(todayDate())}
+              onClick={() => pick(todayYmd)}
+            >
+              Today
+            </button>
+          ) : <span />}
+          {showClear ? (
+            <button
+              type="button"
+              className="rounded-md px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-50"
+              onClick={() => pick('')}
+            >
+              Clear
+            </button>
+          ) : <span />}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Compact calendar dialog used on the week and day schedule boards. */
+export function GoToDateModal({ open, value, onClose, onPick }) {
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Go to date"
+      subtitle="Jump the board to any day without stepping week by week."
+      size="sm"
+    >
+      <DatePickerCalendar
+        value={value || ''}
+        showClear={false}
+        onPick={(ymd) => {
+          if (!ymd) return;
+          onPick(ymd);
+        }}
+      />
+    </Modal>
+  );
+}
+
+/**
  * Catalogue-style calendar used in place of native date inputs.
  * Value is always YYYY-MM-DD (or '') so callers keep the same payloads.
  */
@@ -84,12 +240,6 @@ export default function DatePicker({
   const buttonRef = useRef(null);
   const menuRef = useRef(null);
   const [coords, setCoords] = useState(null);
-  const [cursor, setCursor] = useState(() => initialCursor(value, min));
-
-  useEffect(() => {
-    if (open) setCursor(initialCursor(value, min));
-  }, [open, value, min]);
-
   const place = () => {
     const btn = buttonRef.current;
     if (!btn) return;
@@ -150,31 +300,12 @@ export default function DatePicker({
 
   const compact = size === 'sm';
   const dark = variant === 'dark';
-  const cells = useMemo(() => monthCells(cursor.getFullYear(), cursor.getMonth()), [cursor]);
-  const monthKey = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}`;
-  const todayYmd = toYmd(todayDate());
   const display = formatDateLabel(value) || placeholder;
 
-  const isDisabledDay = (date) => {
-    const ymd = toYmd(date);
-    if (min && ymd < min) return true;
-    if (max && ymd > max) return true;
-    return false;
-  };
-
   const pick = (ymd) => {
-    if (ymd && min && ymd < min) return;
-    if (ymd && max && ymd > max) return;
     onChange(ymd);
     setOpen(false);
   };
-
-  const shiftMonth = (delta) => {
-    setCursor((current) => new Date(current.getFullYear(), current.getMonth() + delta, 1));
-  };
-
-  const prevMonthBlocked = min && toYmd(new Date(cursor.getFullYear(), cursor.getMonth(), 0)) < min;
-  const nextMonthBlocked = max && toYmd(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1)) > max;
 
   return (
     <div className={`relative ${className}`} ref={rootRef}>
@@ -246,88 +377,13 @@ export default function DatePicker({
             zIndex: 210,
           }}
         >
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <button
-              type="button"
-              aria-label="Previous month"
-              disabled={prevMonthBlocked}
-              className={`rounded-lg p-1.5 ${
-                prevMonthBlocked ? 'cursor-not-allowed text-slate-300' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
-              }`}
-              onClick={() => { if (!prevMonthBlocked) shiftMonth(-1); }}
-            >
-              <ChevronLeft size={16} />
-            </button>
-            <p className="text-sm font-semibold text-slate-800">
-              {MONTHS[cursor.getMonth()]} {cursor.getFullYear()}
-            </p>
-            <button
-              type="button"
-              aria-label="Next month"
-              disabled={nextMonthBlocked}
-              className={`rounded-lg p-1.5 ${
-                nextMonthBlocked ? 'cursor-not-allowed text-slate-300' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
-              }`}
-              onClick={() => { if (!nextMonthBlocked) shiftMonth(1); }}
-            >
-              <ChevronRight size={16} />
-            </button>
-          </div>
-          <div className="grid grid-cols-7 gap-0.5" data-calendar-month={monthKey}>
-            {WEEKDAYS.map((day) => (
-              <div key={day} className="py-1 text-center text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                {day}
-              </div>
-            ))}
-            {cells.map((date, i) => {
-              if (!date) return <div key={`empty-${i}`} />;
-              const ymd = toYmd(date);
-              const selected = ymd === value;
-              const isToday = ymd === todayYmd;
-              const blocked = isDisabledDay(date);
-              return (
-                <button
-                  key={ymd}
-                  type="button"
-                  data-date={ymd}
-                  disabled={blocked}
-                  aria-label={formatDateLabel(ymd)}
-                  aria-pressed={selected}
-                  className={`h-9 rounded-lg text-sm transition-colors ${
-                    selected
-                      ? 'bg-brand-500 font-semibold text-white'
-                      : blocked
-                        ? 'cursor-not-allowed text-slate-300'
-                        : isToday
-                          ? 'font-medium text-slate-900 ring-1 ring-inset ring-slate-300 hover:bg-slate-50'
-                          : 'text-slate-700 hover:bg-slate-50'
-                  }`}
-                  onClick={() => { if (!blocked) pick(ymd); }}
-                >
-                  {date.getDate()}
-                </button>
-              );
-            })}
-          </div>
-          <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-2">
-            <button
-              type="button"
-              className="rounded-md px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
-              disabled={isDisabledDay(todayDate())}
-              onClick={() => pick(todayYmd)}
-            >
-              Today
-            </button>
-            {canClear ? (
-              <button
-                type="button"
-                className="rounded-md px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-50"
-                onClick={() => pick('')}
-              >
-                Clear
-              </button>
-            ) : <span />}
-          </div>
+          <DatePickerCalendar
+            value={value}
+            min={min}
+            max={max}
+            showClear={canClear}
+            onPick={pick}
+          />
         </div>,
         document.body,
       )}

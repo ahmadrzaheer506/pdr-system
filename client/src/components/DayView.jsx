@@ -136,7 +136,7 @@ function DayJobCard({ job, dateIso, staff, holidays, bookings, onJobClick, onCre
  */
 export default function DayView({
   dateIso, jobs, holidays, staff = [], onJobClick, onDateChange, onBackToWeek,
-  onCrewAssigned, onCrewError,
+  onGoToDate, onCrewAssigned, onCrewError,
 }) {
   const [saving, setSaving] = useState(null);
   const dayJobs = (jobs || []).filter((j) => jobOnDate(j, dateIso));
@@ -149,9 +149,21 @@ export default function DayView({
     <div>
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-start gap-3">
-          <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-100">
-            <CalendarDays size={16} strokeWidth={2} />
-          </span>
+          {onGoToDate ? (
+            <button
+              type="button"
+              aria-label="Go to date"
+              title="Go to date"
+              onClick={onGoToDate}
+              className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-100 transition hover:bg-indigo-100 hover:text-indigo-800"
+            >
+              <CalendarDays size={16} strokeWidth={2} />
+            </button>
+          ) : (
+            <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-100">
+              <CalendarDays size={16} strokeWidth={2} />
+            </span>
+          )}
           <div className="min-w-0">
             <h3 className="text-base font-semibold tracking-tight text-slate-900">Day view</h3>
             <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
@@ -177,7 +189,19 @@ export default function DayView({
             <button type="button" onClick={() => onDateChange(addIsoDays(dateIso, -1))} className="rounded-full p-1.5 text-slate-600 hover:bg-white hover:text-slate-900" aria-label="Previous day">
               <ChevronLeft size={16} />
             </button>
-            <div className="min-w-[7.5rem] px-2 text-center text-xs font-semibold tabular-nums text-slate-800">{heading(dateIso)}</div>
+            {onGoToDate ? (
+              <button
+                type="button"
+                onClick={onGoToDate}
+                aria-label={`Go to date, ${heading(dateIso)}`}
+                title="Go to date"
+                className="min-w-[7.5rem] rounded-full px-2 py-1 text-center text-xs font-semibold tabular-nums text-slate-800 hover:bg-white"
+              >
+                {heading(dateIso)}
+              </button>
+            ) : (
+              <div className="min-w-[7.5rem] px-2 text-center text-xs font-semibold tabular-nums text-slate-800">{heading(dateIso)}</div>
+            )}
             <button type="button" onClick={() => onDateChange(addIsoDays(dateIso, 1))} className="rounded-full p-1.5 text-slate-600 hover:bg-white hover:text-slate-900" aria-label="Next day">
               <ChevronRight size={16} />
             </button>

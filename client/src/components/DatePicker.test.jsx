@@ -1,8 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import DatePicker from './DatePicker.jsx';
+import DatePicker, { GoToDateModal } from './DatePicker.jsx';
 import { pickDate } from '../test/datePicker.js';
 
 function Harness({ min, required } = {}) {
@@ -42,5 +42,15 @@ describe('DatePicker', () => {
     await user.click(screen.getByLabelText(/^start date$/i));
     expect(await screen.findByRole('button', { name: '24 Sep 2026' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '25 Sep 2026' })).toBeEnabled();
+  });
+
+  it('closes the go-to-date modal after a day is picked', async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    const onClose = vi.fn();
+    render(<GoToDateModal open value="2026-09-21" onClose={onClose} onPick={onPick} />);
+    expect(screen.getByRole('heading', { name: 'Go to date' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '29 Sep 2026' }));
+    expect(onPick).toHaveBeenCalledWith('2026-09-29');
   });
 });

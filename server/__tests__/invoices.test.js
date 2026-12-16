@@ -28,7 +28,15 @@ jest.mock('../models', () => ({
   InvoicePayment: { create: jest.fn(), findAll: jest.fn(), findOne: jest.fn(), update: jest.fn() },
 }));
 
-jest.mock('../services/pipeline', () => ({ setStage: jest.fn(), logActivity: jest.fn(), resolveLeadForCustomer: jest.fn(async () => null) }));
+jest.mock('../services/pipeline', () => ({
+  setStage: jest.fn(),
+  logActivity: jest.fn(),
+  resolveLeadForCustomer: jest.fn(async () => null),
+  CONVERTED_PIPELINE_STAGES: ['WON', 'UNSCHEDULED', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'INVOICED', 'PAID'],
+}));
+jest.mock('../jobLifecycle', () => ({
+  promoteLeadForJobStatus: jest.fn(async () => 'INVOICED'),
+}));
 jest.mock('../services/messenger', () => ({ sendToCustomer: jest.fn() }));
 jest.mock('../services/taskEngine', () => ({ resolveRule: jest.fn() }));
 jest.mock('../services/pdf', () => ({ invoicePdf: jest.fn(async () => 'inv.pdf') }));
@@ -465,6 +473,13 @@ describe('POST /api/invoices/:id/send (requirement 11.3)', () => {
     );
     expect(row.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'sent' }));
     expect(quickbooks.pushInvoice).toHaveBeenCalled();
+    const jobLifecycle = require('../jobLifecycle');
+    expect(jobLifecycle.promoteLeadForJobStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ customer_id: 5 }),
+      'INVOICED',
+      1,
+      expect.stringMatching(/INV-2026-0010 sent via email/),
+    );
   });
 
   test('allows resend while the invoice is already sent', async () => {
@@ -516,6 +531,8 @@ describe('POST /api/invoices/:id/send (requirement 11.3)', () => {
     const res = await request(app).post('/api/invoices/12/send');
     expect(res.status).toBe(400);
     expect(row.update).not.toHaveBeenCalledWith(expect.objectContaining({ status: 'sent' }));
+    const jobLifecycle = require('../jobLifecycle');
+    expect(jobLifecycle.promoteLeadForJobStatus).not.toHaveBeenCalled();
   });
 
   test('still emails when QuickBooks push fails and does not claim QBO is disconnected', async () => {
@@ -562,6 +579,13 @@ describe('POST /api/invoices/:id/send (requirement 11.3)', () => {
     );
     expect(row.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'sent' }));
     expect(quickbooks.pushInvoice).toHaveBeenCalled();
+    const jobLifecycle = require('../jobLifecycle');
+    expect(jobLifecycle.promoteLeadForJobStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ customer_id: 5 }),
+      'INVOICED',
+      1,
+      expect.stringMatching(/INV-2026-0010 sent via whatsapp/),
+    );
   });
 
   test('WhatsApp-only send does not require an email address', async () => {

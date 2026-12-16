@@ -27,6 +27,7 @@ const KINDS = Object.freeze([
   'team_chat',
   'whatsapp_message',
   'job_chat',
+  'job_update',
   'whatsapp_alert',
 ]);
 
@@ -44,6 +45,7 @@ const KIND_TITLES = Object.freeze({
   team_chat: 'Team Chat',
   whatsapp_message: 'New message',
   job_chat: 'Job Chat',
+  job_update: 'Job update',
   whatsapp_alert: 'WhatsApp account warning',
 });
 
@@ -103,6 +105,9 @@ function hrefFor(row, role) {
     case 'job_chat':
       if (!row.job_id) return staff ? '/staff' : '/jobs';
       return staff ? `/staff/jobs/${row.job_id}#job-chat` : `/jobs?job=${row.job_id}&chat=1`;
+    case 'job_update':
+      if (!row.job_id) return staff ? '/staff' : '/jobs';
+      return staff ? `/staff/jobs/${row.job_id}` : `/jobs?job=${row.job_id}`;
     default:
       return null;
   }
@@ -234,6 +239,31 @@ function chatPreview(body) {
   return text.length > 140 ? `${text.slice(0, 137)}...` : text;
 }
 
+function actorFirstName(name) {
+  const who = String(name || '').trim().split(/\s+/)[0];
+  return who || 'Someone';
+}
+
+/**
+ * Office plus assigned crew, never the actor. Used for Job Chat and job updates.
+ */
+async function jobTeamUserIds(jobId, excludeId) {
+  const officeIds = await officeUserIds({ excludeId });
+  let crewIds = [];
+  try {
+    const slots = await JobDayAssignment.findAll({
+      where: { job_id: jobId },
+      attributes: ['user_id'],
+    });
+    crewIds = [...new Set(
+      slots.map((row) => Number(row.user_id)).filter((id) => Number.isInteger(id) && id > 0 && id !== excludeId),
+    )];
+  } catch (err) {
+    console.error('[notify] job crew lookup failed', err.message);
+  }
+  return [...new Set([...officeIds, ...crewIds])];
+}
+
 /**
  * Office always hears Job Chat from the lads. Assigned crew hear office
  * (and each other). The sender is never notified of their own message.
@@ -242,29 +272,32 @@ async function notifyJobChatMessage({ job, messageId, body, senderName, excludeI
   if (!job || !job.id) return [];
   const preview = chatPreview(body);
   if (!preview) return [];
-  const who = String(senderName || 'Someone').split(' ')[0];
+  const who = actorFirstName(senderName);
   const jobTitle = job.title || 'a job';
-  const fields = {
+  return notifyUsers(await jobTeamUserIds(job.id, excludeId), {
     kind: 'job_chat',
     message: `${who} on ${jobTitle}: ${preview}`,
     job_id: job.id,
     entity_type: 'job_message',
     entity_id: messageId || null,
-  };
-  const officeIds = await officeUserIds({ excludeId });
-  let crewIds = [];
-  try {
-    const slots = await JobDayAssignment.findAll({
-      where: { job_id: job.id },
-      attributes: ['user_id'],
-    });
-    crewIds = [...new Set(
-      slots.map((row) => Number(row.user_id)).filter((id) => Number.isInteger(id) && id > 0 && id !== excludeId),
-    )];
-  } catch (err) {
-    console.error('[notify] job chat crew lookup failed', err.message);
-  }
-  return notifyUsers([...new Set([...officeIds, ...crewIds])], fields);
+  });
+}
+
+/**
+ * Internal notes, site photos, checklist, variations, and date changes on a job.
+ * Same audience as Job Chat. Does not cover skills or materials.
+ */
+async function notifyJobUpdate({ job, excludeId, message, entity_type, entity_id }) {
+  if (!job || !job.id) return [];
+  const text = String(message || '').trim();
+  if (!text) return [];
+  return notifyUsers(await jobTeamUserIds(job.id, excludeId), {
+    kind: 'job_update',
+    message: text,
+    job_id: job.id,
+    entity_type: entity_type || 'job',
+    entity_id: entity_id || job.id,
+  });
 }
 
 async function markJobChatRead(userId, jobId) {
@@ -279,6 +312,22 @@ async function markJobChatRead(userId, jobId) {
     return n || 0;
   } catch (err) {
     console.error('[notify] mark job chat read', err.message);
+    return 0;
+  }
+}
+
+async function markJobUpdatesRead(userId, jobId) {
+  const uid = Number(userId);
+  const jid = Number(jobId);
+  if (!Number.isInteger(uid) || uid <= 0 || !Number.isInteger(jid) || jid <= 0) return 0;
+  try {
+    const [n] = await Notification.update(
+      { read_at: new Date() },
+      { where: { user_id: uid, kind: 'job_update', job_id: jid, read_at: null } },
+    );
+    return n || 0;
+  } catch (err) {
+    console.error('[notify] mark job update read', err.message);
     return 0;
   }
 }
@@ -328,6 +377,10 @@ module.exports = {
   notifyOffice,
   safeNotify,
   notifyJobChatMessage,
+  notifyJobUpdate,
+  actorFirstName,
+  chatPreview,
   markJobChatRead,
+  markJobUpdatesRead,
   unreadJobChatCounts,
 };

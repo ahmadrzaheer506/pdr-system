@@ -47,6 +47,26 @@ describe('DayView (requirement 8.1)', () => {
     expect(onBackToWeek).toHaveBeenCalled();
   });
 
+  it('opens the go-to-date picker from the day icon without changing the board yet', async () => {
+    const user = userEvent.setup();
+    const onGoToDate = vi.fn();
+    const onDateChange = vi.fn();
+    render(
+      <DayView
+        dateIso="2026-09-22"
+        jobs={[]}
+        holidays={[]}
+        onJobClick={() => {}}
+        onDateChange={onDateChange}
+        onBackToWeek={() => {}}
+        onGoToDate={onGoToDate}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: /^go to date$/i }));
+    expect(onGoToDate).toHaveBeenCalledTimes(1);
+    expect(onDateChange).not.toHaveBeenCalled();
+  });
+
   it('caps the day board and scrolls when many jobs are listed', () => {
     const jobs = Array.from({ length: 8 }, (_, i) => ({
       id: i + 1,

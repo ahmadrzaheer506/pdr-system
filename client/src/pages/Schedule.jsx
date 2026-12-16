@@ -8,6 +8,7 @@ import UnscheduledQueue from '../components/UnscheduledQueue.jsx';
 import JobModal from '../components/JobModal.jsx';
 import AiAssistant from '../components/AiAssistant.jsx';
 import TeamAvailability from '../components/TeamAvailability.jsx';
+import { GoToDateModal } from '../components/DatePicker.jsx';
 import { addIsoDays, localIsoDate, parseIsoDate } from '../lib/schedule';
 import PageHeader from '../components/PageHeader.jsx';
 
@@ -22,6 +23,7 @@ export default function Schedule() {
   const [holidays, setHolidays] = useState([]);
   const [openJob, setOpenJob] = useState(null);
   const [openCrewDate, setOpenCrewDate] = useState(null);
+  const [goToDateOpen, setGoToDateOpen] = useState(false);
   const { toast, show } = useToast();
 
   const openJobAt = (id, dateIso) => {
@@ -46,6 +48,13 @@ export default function Schedule() {
     const now = new Date();
     setAnchorDate(now);
     setAvailabilityIso(localIsoDate(now));
+    if (dayIso) setDayIso(localIsoDate(now));
+  };
+
+  const jumpToIso = (iso) => {
+    focusDate(iso);
+    if (dayIso) setDayIso(iso);
+    setGoToDateOpen(false);
   };
 
   const loadWeek = () => {
@@ -73,9 +82,15 @@ export default function Schedule() {
             <>
               <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex min-w-0 items-start gap-3">
-                  <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600 ring-1 ring-slate-200/80">
+                  <button
+                    type="button"
+                    aria-label="Go to date"
+                    title="Go to date"
+                    onClick={() => setGoToDateOpen(true)}
+                    className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600 ring-1 ring-slate-200/80 transition hover:bg-slate-200 hover:text-slate-800"
+                  >
                     <LayoutGrid size={16} strokeWidth={2} />
-                  </span>
+                  </button>
                   <div className="min-w-0">
                     <h3 className="text-base font-semibold tracking-tight text-slate-900">Week view</h3>
                     <p className="mt-0.5 text-xs text-slate-500">Open a day for crew, or switch to day view.</p>
@@ -120,6 +135,7 @@ export default function Schedule() {
               holidays={holidays}
               staff={staff}
               onJobClick={openJobAt}
+              onGoToDate={() => setGoToDateOpen(true)}
               onDateChange={(iso) => {
                 focusDate(iso);
                 setDayIso(iso);
@@ -147,6 +163,12 @@ export default function Schedule() {
         <TeamAvailability staff={staff} holidays={holidays} jobs={weekJobs} today={availabilityIso} />
       </div>
 
+      <GoToDateModal
+        open={goToDateOpen}
+        value={dayIso || availabilityIso || localIsoDate()}
+        onClose={() => setGoToDateOpen(false)}
+        onPick={jumpToIso}
+      />
       <JobModal
         jobId={openJob}
         crewDate={openCrewDate}

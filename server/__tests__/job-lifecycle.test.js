@@ -20,6 +20,7 @@ jest.mock('../db', () => ({
 jest.mock('../services/pipeline', () => ({
   setStage: jest.fn(async () => 'PAID'),
   resolveLeadForCustomer: jest.fn(async () => ({ id: 2, stage: 'COMPLETED' })),
+  CONVERTED_PIPELINE_STAGES: ['WON', 'UNSCHEDULED', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'INVOICED', 'PAID'],
 }));
 jest.mock('../services/taskEngine', () => ({
   resolveRule: jest.fn(async () => {}),
@@ -29,6 +30,7 @@ const { Invoice, Job } = require('../models');
 const jobLifecycle = require('../jobLifecycle');
 const invoiceFromJob = require('../invoiceFromJob');
 const invoicePayments = require('../invoicePayments');
+const { setStage, resolveLeadForCustomer } = require('../services/pipeline');
 
 describe('jobLifecycle unscheduled and paid', () => {
   beforeEach(() => jest.clearAllMocks());
@@ -101,5 +103,72 @@ describe('jobLifecycle unscheduled and paid', () => {
 
     await jobLifecycle.onJobStatusAdvanced(job, 'PAID', 1);
     expect(invoiceFromJob.createDraftForJob).toHaveBeenCalled();
+  });
+});
+
+describe('jobLifecycle lead promotion from job status', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  const job = {
+    id: 4,
+    title: 'ff',
+    customer_id: 9,
+    lead_id: 2,
+  };
+
+  test('In Progress on the job moves a Scheduled lead to In Progress', async () => {
+    resolveLeadForCustomer.mockResolvedValue({ id: 2, stage: 'SCHEDULED' });
+    await jobLifecycle.onJobStatusAdvanced(job, 'IN_PROGRESS', 1);
+    expect(setStage).toHaveBeenCalledWith(
+      9,
+      'IN_PROGRESS',
+      1,
+      'Job "ff" → IN_PROGRESS',
+      { leadId: 2 },
+    );
+  });
+
+  test('Completed and Invoiced also move the lead forward', async () => {
+    resolveLeadForCustomer.mockResolvedValue({ id: 2, stage: 'IN_PROGRESS' });
+    await jobLifecycle.promoteLeadForJobStatus(job, 'COMPLETED', 1);
+    expect(setStage).toHaveBeenCalledWith(9, 'COMPLETED', 1, expect.any(String), { leadId: 2 });
+
+    setStage.mockClear();
+    resolveLeadForCustomer.mockResolvedValue({ id: 2, stage: 'COMPLETED' });
+    await jobLifecycle.promoteLeadForJobStatus(job, 'INVOICED', 1);
+    expect(setStage).toHaveBeenCalledWith(9, 'INVOICED', 1, expect.any(String), { leadId: 2 });
+  });
+
+  test('does not pull a later lead backwards', async () => {
+    resolveLeadForCustomer.mockResolvedValue({ id: 2, stage: 'COMPLETED' });
+    await jobLifecycle.promoteLeadForJobStatus(job, 'IN_PROGRESS', 1);
+    expect(setStage).not.toHaveBeenCalled();
+  });
+
+  test('sending an invoice moves an In Progress lead to Invoiced', async () => {
+    resolveLeadForCustomer.mockResolvedValue({ id: 2, stage: 'IN_PROGRESS' });
+    await jobLifecycle.promoteLeadForJobStatus(
+      job,
+      'INVOICED',
+      1,
+      'Invoice INV-2026-0019 sent via whatsapp',
+    );
+    expect(setStage).toHaveBeenCalledWith(
+      9,
+      'INVOICED',
+      1,
+      'Invoice INV-2026-0019 sent via whatsapp',
+      { leadId: 2 },
+    );
+  });
+
+  test('does not move Lost or a sales-stage lead', async () => {
+    resolveLeadForCustomer.mockResolvedValue({ id: 2, stage: 'LOST' });
+    await jobLifecycle.promoteLeadForJobStatus(job, 'IN_PROGRESS', 1);
+    expect(setStage).not.toHaveBeenCalled();
+
+    resolveLeadForCustomer.mockResolvedValue({ id: 2, stage: 'QUOTED' });
+    await jobLifecycle.promoteLeadForJobStatus(job, 'IN_PROGRESS', 1);
+    expect(setStage).not.toHaveBeenCalled();
   });
 });

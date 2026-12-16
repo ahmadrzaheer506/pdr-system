@@ -14,8 +14,8 @@ jest.mock('../integrations/email', () => ({
 const { Notification, User, JobDayAssignment } = require('../models');
 const email = require('../integrations/email');
 const {
-  hrefFor, titleFor, createNotifications, notifyOffice, notifyJobChatMessage, markJobChatRead,
-  unreadJobChatCounts, KIND_TITLES, serialize,
+  hrefFor, titleFor, createNotifications, notifyOffice, notifyJobChatMessage, notifyJobUpdate,
+  markJobChatRead, markJobUpdatesRead, unreadJobChatCounts, KIND_TITLES, serialize,
 } = require('../notifications');
 
 function staff(id, prefs) {
@@ -40,11 +40,12 @@ describe('notifications helper (requirement 13.1 / 13.2)', () => {
   test('titles exist for every critical kind', () => {
     expect(titleFor('whatsapp_message')).toBe('New message');
     expect(titleFor('job_chat')).toBe('Job Chat');
+    expect(titleFor('job_update')).toBe('Job update');
     expect(titleFor('new_enquiry')).toBe('New enquiry');
     expect(titleFor('holiday_approved')).toBe('Holiday approved');
     expect(Object.keys(KIND_TITLES).sort()).toEqual([
       'crew_added', 'crew_removed', 'holiday_approved', 'holiday_declined',
-      'holiday_submitted', 'invoice_overdue', 'job_chat', 'new_enquiry', 'quote_accepted',
+      'holiday_submitted', 'invoice_overdue', 'job_chat', 'job_update', 'new_enquiry', 'quote_accepted',
       'task_reminder', 'team_chat', 'visit_booked', 'whatsapp_alert', 'whatsapp_message',
     ].sort());
     expect(titleFor('whatsapp_alert')).toBe('WhatsApp account warning');
@@ -73,6 +74,8 @@ describe('notifications helper (requirement 13.1 / 13.2)', () => {
     expect(hrefFor({ kind: 'team_chat' }, 'OFFICE')).toBe('/chat');
     expect(hrefFor({ kind: 'job_chat', job_id: 8 }, 'OFFICE')).toBe('/jobs?job=8&chat=1');
     expect(hrefFor({ kind: 'job_chat', job_id: 8 }, 'STAFF')).toBe('/staff/jobs/8#job-chat');
+    expect(hrefFor({ kind: 'job_update', job_id: 8 }, 'OFFICE')).toBe('/jobs?job=8');
+    expect(hrefFor({ kind: 'job_update', job_id: 8 }, 'STAFF')).toBe('/staff/jobs/8');
   });
 
   test('staff notification messages never include currency amounts', () => {
@@ -197,6 +200,36 @@ describe('notifications helper (requirement 13.1 / 13.2)', () => {
     expect(rows.every((row) => row.user_id !== 4)).toBe(true);
   });
 
+  test('job update notifies office and assigned crew, not the sender', async () => {
+    JobDayAssignment.findAll.mockResolvedValue([{ user_id: 4 }, { user_id: 5 }]);
+    User.findAll.mockImplementation(async (opts) => {
+      const attrs = opts?.attributes || [];
+      if (attrs.length === 1 && attrs[0] === 'id') {
+        return [{ id: 1 }, { id: 2 }];
+      }
+      return [
+        { id: 1, role: 'ADMIN', notification_prefs: { in_app: {} } },
+        { id: 2, role: 'OFFICE', notification_prefs: { in_app: {} } },
+        { id: 5, role: 'STAFF', notification_prefs: { in_app: {} } },
+      ];
+    });
+    await notifyJobUpdate({
+      job: { id: 8, title: 'Re-roof' },
+      excludeId: 4,
+      message: 'Jamie left an internal note on Re-roof: Tiles on',
+      entity_type: 'job_notes',
+      entity_id: 8,
+    });
+    const rows = Notification.bulkCreate.mock.calls[0][0];
+    expect(rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ user_id: 1, kind: 'job_update', job_id: 8, entity_type: 'job_notes' }),
+      expect.objectContaining({ user_id: 2, kind: 'job_update' }),
+      expect.objectContaining({ user_id: 5, kind: 'job_update' }),
+    ]));
+    expect(rows.every((row) => row.user_id !== 4)).toBe(true);
+    expect(rows.every((row) => row.kind === 'job_update')).toBe(true);
+  });
+
   test('unreadJobChatCounts groups unread job_chat rows by job', async () => {
     Notification.findAll.mockResolvedValue([{ job_id: 8 }, { job_id: 8 }, { job_id: 9 }]);
     const counts = await unreadJobChatCounts(1, [8, 9, 10]);
@@ -217,6 +250,16 @@ describe('notifications helper (requirement 13.1 / 13.2)', () => {
     expect(Notification.update).toHaveBeenCalledWith(
       { read_at: expect.any(Date) },
       { where: { user_id: 1, kind: 'job_chat', job_id: 8, read_at: null } },
+    );
+  });
+
+  test('markJobUpdatesRead only updates unread job_update rows for that job', async () => {
+    Notification.update.mockResolvedValue([1]);
+    const n = await markJobUpdatesRead(1, 8);
+    expect(n).toBe(1);
+    expect(Notification.update).toHaveBeenCalledWith(
+      { read_at: expect.any(Date) },
+      { where: { user_id: 1, kind: 'job_update', job_id: 8, read_at: null } },
     );
   });
 });
