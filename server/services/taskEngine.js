@@ -298,14 +298,11 @@ async function scanJobStarts(setStage) {
       start_date: { [Op.lte]: todayStr() },
     },
   });
+  const { promoteLeadForJobStatus } = require('../jobLifecycle');
   for (const jb of rows) {
     jb.status = 'IN_PROGRESS';
     await jb.save();
-    const cust = await Customer.findByPk(jb.customer_id, { attributes: ['stage'] });
-    const lead = await resolveLeadForCustomer(jb.customer_id, jb.lead_id);
-    if ((lead?.stage || cust?.stage) === 'SCHEDULED') {
-      await setStage(jb.customer_id, 'IN_PROGRESS', null, 'Job start date reached', { leadId: lead?.id || jb.lead_id });
-    }
+    await promoteLeadForJobStatus(jb, 'IN_PROGRESS', null);
   }
   return rows.length;
 }

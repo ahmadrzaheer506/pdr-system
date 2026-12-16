@@ -481,8 +481,8 @@ export default function WhatsAppInbox() {
           {selectedId && detailLoading && !detail && <PageLoading />}
           {selectedId && thread && (
             <>
-              <header className="flex shrink-0 flex-col gap-3 border-b border-slate-200 bg-white px-3 py-3 sm:px-4">
-                <div className="flex min-w-0 items-start gap-2">
+              <header className="flex shrink-0 flex-wrap items-start justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3">
+                <div className="flex min-w-0 flex-1 items-start gap-2">
                   <button
                     type="button"
                     onClick={closeThread}
@@ -492,34 +492,34 @@ export default function WhatsAppInbox() {
                     <ArrowLeft size={18} />
                   </button>
                   <div className="min-w-0">
-                  <h2 className="truncate text-base font-semibold text-slate-900">{thread.name}</h2>
-                  <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                    <ChannelBadge channel={thread.channel} />
-                    {thread.phone ? <span className="break-all">{thread.phone}</span> : null}
-                  </p>
-                  {thread.matched_customer_name && (
-                    <p className="mt-1 text-xs text-emerald-700">
-                      Already on customer {thread.matched_customer_name}
-                      {thread.customer_id ? (
-                        <> · <Link className="underline" to={`/customers/${thread.customer_id}`}>Open record</Link></>
-                      ) : null}
+                    <h2 className="truncate text-base font-semibold text-slate-900">{thread.name}</h2>
+                    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                      <ChannelBadge channel={thread.channel} />
+                      {thread.phone ? <span className="break-all">{thread.phone}</span> : null}
                     </p>
-                  )}
+                    {thread.matched_customer_name && (
+                      <p className="mt-1 text-xs text-emerald-700">
+                        Already on customer {thread.matched_customer_name}
+                        {thread.customer_id ? (
+                          <> · <Link className="underline" to={`/customers/${thread.customer_id}`}>Open record</Link></>
+                        ) : null}
+                      </p>
+                    )}
                   </div>
                 </div>
-                <div className="flex min-w-0 flex-wrap items-stretch gap-2">
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                   {thread.status === 'pending' && (
                     <>
                       <button
                         type="button"
-                        className="inline-flex min-h-11 min-w-[9.5rem] flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
                         onClick={() => setConvertOpen(true)}
                       >
                         <Inbox size={14} /> Convert to lead
                       </button>
                       <button
                         type="button"
-                        className="inline-flex min-h-11 min-w-[9.5rem] flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50"
                         onClick={ignore}
                         disabled={busy === 'ignore'}
                         aria-label="Mark as not a lead"
@@ -530,7 +530,7 @@ export default function WhatsAppInbox() {
                   )}
                   {thread.status === 'converted' && thread.customer_id && (
                     <Link
-                      className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-navy-900 px-3 py-2.5 text-xs font-semibold text-white sm:flex-none"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-navy-900 px-3 py-2 text-sm font-semibold text-white"
                       to={`/leads/${thread.customer_id}?from=messages${thread.lead_id ? `&lead=${thread.lead_id}` : ''}`}
                     >
                       Open lead <ArrowRight size={14} />
@@ -539,7 +539,7 @@ export default function WhatsAppInbox() {
                   {thread.status === 'ignored' && (
                     <button
                       type="button"
-                      className="inline-flex min-h-11 min-w-[9.5rem] flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50"
                       onClick={restore}
                       disabled={busy === 'restore'}
                     >

@@ -8,7 +8,7 @@ const { canAdvanceJobStatus } = require('./jobStatus');
 const invoiceFromJob = require('./invoiceFromJob');
 const invoicePayments = require('./invoicePayments');
 const { todayStr, plain } = require('./db');
-const { setStage, resolveLeadForCustomer } = require('./services/pipeline');
+const { setStage, resolveLeadForCustomer, CONVERTED_PIPELINE_STAGES } = require('./services/pipeline');
 const { resolveRule } = require('./services/taskEngine');
 
 const DONE_STATUSES = Object.freeze(['COMPLETED', 'INVOICED', 'PAID']);
@@ -17,6 +17,67 @@ const STAGE_TO_JOB = Object.freeze({
   INVOICED: 'INVOICED',
   PAID: 'PAID',
 });
+
+/** Job stepper → pipeline column. PENDING stays Unscheduled via unschedule, not here. */
+const JOB_STATUS_TO_STAGE = Object.freeze({
+  SCHEDULED: 'SCHEDULED',
+  IN_PROGRESS: 'IN_PROGRESS',
+  COMPLETED: 'COMPLETED',
+  INVOICED: 'INVOICED',
+  PAID: 'PAID',
+});
+
+/**
+ * Only move converted work forward (Won → Paid). Never pull back, and never
+ * touch Lost or a lead still in the sales columns.
+ */
+function shouldPromoteLeadStage(fromStage, toStage) {
+  if (!toStage || fromStage === toStage) return false;
+  if (fromStage === 'LOST') return false;
+  const toIdx = CONVERTED_PIPELINE_STAGES.indexOf(toStage);
+  const fromIdx = CONVERTED_PIPELINE_STAGES.indexOf(fromStage);
+  if (toIdx < 0 || fromIdx < 0) return false;
+  return toIdx > fromIdx;
+}
+
+async function resolveJobLead(job) {
+  try {
+    return await resolveLeadForCustomer(job.customer_id, job.lead_id);
+  } catch (err) {
+    if (err.status !== 400 && err.status !== 404) throw err;
+    try {
+      return await resolveLeadForCustomer(job.customer_id, null);
+    } catch (inner) {
+      if (inner.status !== 400 && inner.status !== 404) throw inner;
+      return null;
+    }
+  }
+}
+
+/**
+ * When office advance a job (In Progress, Completed, …) keep that lead on
+ * the matching pipeline column.
+ */
+async function promoteLeadForJobStatus(job, status, userId, note) {
+  const toStage = JOB_STATUS_TO_STAGE[status];
+  if (!job?.customer_id || !toStage) return null;
+  const lead = await resolveJobLead(job);
+  let fromStage = lead?.stage || null;
+  if (!fromStage) {
+    const customer = await Customer.findByPk(job.customer_id, { attributes: ['stage'] });
+    fromStage = customer?.stage || null;
+  }
+  if (!shouldPromoteLeadStage(fromStage, toStage)) return null;
+  const title = job.title || 'Job';
+  await setStage(
+    job.customer_id,
+    toStage,
+    userId,
+    note || `Job "${title}" → ${toStage}`,
+    { leadId: lead?.id || job.lead_id || null },
+  );
+  return toStage;
+}
 
 function invoiceForJob(jobId) {
   return Invoice.findOne({ where: { job_id: jobId } });
@@ -93,10 +154,11 @@ async function settleJobAsPaid(job, userId) {
 }
 
 /**
- * After the job stepper moves forward: paid jobs raise/settle an invoice so
- * totals and Unscheduled stay in sync.
+ * After the job stepper moves forward: keep the lead in step, and paid jobs
+ * raise/settle an invoice so totals and Unscheduled stay in sync.
  */
 async function onJobStatusAdvanced(job, status, userId) {
+  await promoteLeadForJobStatus(job, status, userId);
   if (status === 'PAID') {
     await settleJobAsPaid(job, userId);
   }
@@ -126,7 +188,10 @@ async function syncJobsToStage(customerId, stage, userId, leadId) {
 
 module.exports = {
   DONE_STATUSES,
+  JOB_STATUS_TO_STAGE,
+  shouldPromoteLeadStage,
   unscheduledWhere,
+  promoteLeadForJobStatus,
   onJobStatusAdvanced,
   syncJobsToStage,
   settleJobAsPaid,

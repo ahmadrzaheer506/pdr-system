@@ -17,6 +17,7 @@ const invoiceFromJob = require('../invoiceFromJob');
 const invoiceTax = require('../invoiceTax');
 const invoicePayments = require('../invoicePayments');
 const invoiceLineDescriptions = require('../invoiceLineDescriptions');
+const jobLifecycle = require('../jobLifecycle');
 
 const PAYMENT_INCLUDE = [{ model: InvoicePayment, as: 'payments', separate: true, order: [['paid_at', 'DESC'], ['id', 'DESC']] }];
 const JOB_LEAD_INCLUDE = {
@@ -471,6 +472,12 @@ router.post('/:id/send', asyncHandler(async (req, res) => {
     'invoice',
     invoice.id,
   );
+  await jobLifecycle.promoteLeadForJobStatus({
+    id: invoice.job_id || invoice.Job?.id || null,
+    title: invoice.Job?.title || invoice.ref,
+    customer_id: invoice.customer_id,
+    lead_id: dest.leadId || invoice.Job?.lead_id || null,
+  }, 'INVOICED', req.user.id, `Invoice ${invoice.ref} sent via ${via}`);
   res.json({
     ok: true,
     qbo,

@@ -96,6 +96,7 @@ describe('PUT /api/jobs/:id/status (requirement 7.2)', () => {
     const res = await request(app).put('/api/jobs/4/status').send({ status: 'IN_PROGRESS' });
     expect(res.status).toBe(200);
     expect(row.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'IN_PROGRESS' }));
+    expect(jobLifecycle.onJobStatusAdvanced).toHaveBeenCalledWith(row, 'IN_PROGRESS', 1);
   });
 
   test('rejects moving backwards', async () => {

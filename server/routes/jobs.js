@@ -381,12 +381,6 @@ router.put('/:id/status', asyncHandler(async (req, res) => {
     }
   }
   await jb.update({ status, completed_at: status === 'COMPLETED' ? new Date() : jb.completed_at });
-  const cust = await Customer.findByPk(jb.customer_id, { attributes: ['stage'] });
-  const lead = await resolveLeadForCustomer(jb.customer_id, jb.lead_id);
-  const stage = lead?.stage || cust?.stage;
-  if (status === 'COMPLETED' && cust && !['COMPLETED', 'INVOICED', 'PAID'].includes(stage)) {
-    await setStage(jb.customer_id, 'COMPLETED', req.user.id, `Job "${jb.title}" completed`, { leadId: lead?.id || jb.lead_id });
-  }
   await jobLifecycle.onJobStatusAdvanced(jb, status, req.user.id);
   await logActivity(jb.customer_id, req.user.id, 'job_status', `Job "${jb.title}" → ${status}`, 'job', jb.id);
   res.json({ ok: true });
