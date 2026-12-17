@@ -5,7 +5,7 @@ const {
 } = require('../invoiceLineDescriptions');
 
 jest.mock('../models', () => ({
-  Job: { findByPk: jest.fn() },
+  Job: { findByPk: jest.fn(), update: jest.fn() },
   Quote: { findByPk: jest.fn() },
   JobVariation: { findAll: jest.fn() },
 }));
@@ -17,7 +17,7 @@ const LINE = { description: 'Slipped slates', qty: 1, unit_price: 445, vat_code:
 describe('invoice line descriptions', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  test('rewrites wording on a draft without touching qty or price', () => {
+  test('rewrites wording on a draft without touching qty or price when they are omitted', () => {
     const parsed = parseDraftLineDescriptions(
       { status: 'draft', items: [LINE] },
       { items: [{ description: 'Installed x3 slates\nTower scaffolding erected' }] },
@@ -25,6 +25,15 @@ describe('invoice line descriptions', () => {
     expect(parsed.items[0].description).toBe('Installed x3 slates\nTower scaffolding erected');
     expect(parsed.items[0].qty).toBe(1);
     expect(parsed.items[0].unit_price).toBe(445);
+  });
+
+  test('updates qty and unit price on a draft', () => {
+    const parsed = parseDraftLineDescriptions(
+      { status: 'draft', items: [LINE] },
+      { items: [{ description: LINE.description, qty: 2, unit_price: 120 }] },
+    );
+    expect(parsed.items[0].qty).toBe(2);
+    expect(parsed.items[0].unit_price).toBe(120);
   });
 
   test('rejects sent invoices, empty wording, and a changed line count', () => {
@@ -63,7 +72,8 @@ describe('invoice line descriptions', () => {
       items: [expect.objectContaining({ description: 'Installed x3 slates', unit_price: 445 })],
       pdf_file: null,
     }));
-    expect(variationUpdate).toHaveBeenCalledWith({ description: 'Extra outlet' });
+    expect(variationUpdate).toHaveBeenCalledWith({ description: 'Extra outlet', amount: 165 });
+    expect(Job.update).toHaveBeenCalled();
   });
 
   test('does not rewrite a quote when the invoice used a job-title fallback', async () => {

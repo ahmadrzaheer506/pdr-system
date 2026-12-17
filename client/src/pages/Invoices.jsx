@@ -280,7 +280,7 @@ export default function Invoices() {
           setOpenInvoice(updated);
           load();
           show(info?.kind === 'lines'
-            ? (info.synced?.quote ? 'Descriptions saved on the invoice and quote' : 'Invoice descriptions saved')
+            ? (info.synced?.quote ? 'Invoice and quote lines updated' : 'Invoice lines saved')
             : 'VAT and CIS saved');
         }}
         onSent={(result) => {

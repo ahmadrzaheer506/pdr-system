@@ -350,7 +350,17 @@ export default function CustomerDetail() {
         leadId={activeLead?.id || null}
         lead={activeLead}
         existingQuote={quoteModal && quoteModal !== true ? quoteModal : null}
-        onSaved={() => { setQuoteModal(null); load(); show('Quote saved'); }}
+        onSaved={(result) => {
+          setQuoteModal(null);
+          load();
+          if (result?.invoice_updated) {
+            show(`Quote saved — invoice ${result.invoice_ref || ''} updated`.trim());
+          } else if (result?.invoice_skipped) {
+            show('Quote saved. The invoice was left unchanged because it is no longer a draft.');
+          } else {
+            show('Quote saved');
+          }
+        }}
       />
       <BookVisit
         open={!!visitModal}
@@ -393,7 +403,7 @@ export default function CustomerDetail() {
           setOpenInvoice(updated);
           load();
           show(info?.kind === 'lines'
-            ? (info.synced?.quote ? 'Descriptions saved on the invoice and quote' : 'Invoice descriptions saved')
+            ? (info.synced?.quote ? 'Invoice and quote lines updated' : 'Invoice lines saved')
             : 'VAT and CIS saved');
         }}
         onSent={(result) => {
@@ -648,11 +658,10 @@ function sentViaLabel(via) {
 }
 
 function quoteLockedForEdit(status) {
-  return status === 'accepted' || status === 'declined' || status === 'superseded';
+  return status === 'declined' || status === 'superseded';
 }
 
 function quoteEditLockedHint(status) {
-  if (status === 'accepted') return 'Accepted quote cannot be edited.';
   if (status === 'declined') return 'Declined quote cannot be edited.';
   if (status === 'superseded') return 'This quote was replaced by a later version.';
   return '';

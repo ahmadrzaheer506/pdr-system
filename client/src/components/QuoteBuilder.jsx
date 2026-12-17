@@ -220,14 +220,19 @@ export default function QuoteBuilder({ open, onClose, customerId, customer, lead
     setSaving(true);
     setError('');
     try {
-      if (existingQuote && ['accepted', 'declined'].includes(existingQuote.status)) {
-        setError('Quote already decided - clone it with a new title instead');
+      if (existingQuote && existingQuote.status === 'declined') {
+        setError('A declined quote cannot be edited - clone it with a new title instead');
+        return;
+      }
+      if (existingQuote && existingQuote.status === 'superseded') {
+        setError('This quote was replaced by a later version');
         return;
       }
       const body = payloadForm();
-      if (existingQuote) await api.put(`/quotes/${existingQuote.id}`, body);
-      else await api.post('/quotes', { customer_id: customerId, lead_id: leadId || null, ...body });
-      onSaved();
+      const result = existingQuote
+        ? await api.put(`/quotes/${existingQuote.id}`, body)
+        : await api.post('/quotes', { customer_id: customerId, lead_id: leadId || null, ...body });
+      onSaved(result);
     } catch (err) { setError(err.message); }
     finally { setSaving(false); }
   };
@@ -742,13 +747,18 @@ export default function QuoteBuilder({ open, onClose, customerId, customer, lead
           </div>
         </Section>
 
-        {existingQuote && ['accepted', 'declined'].includes(existingQuote.status) && (
+        {existingQuote?.status === 'accepted' && (
           <p className="text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
-            This quote is {existingQuote.status}. Clone it with a new title to issue another quote with a new reference.
+            This quote is accepted. Saving updates it, the job value, and any draft invoice. A sent or paid invoice is left unchanged. Clone it if you need a new reference.
+          </p>
+        )}
+        {existingQuote?.status === 'declined' && (
+          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
+            This quote is declined. Clone it with a new title to issue another quote with a new reference.
           </p>
         )}
 
-        {existingQuote && ['accepted', 'declined'].includes(existingQuote.status) ? (
+        {existingQuote?.status === 'declined' ? (
           <button type="button" className="btn-primary w-full" disabled={saving} onClick={cloneQuote}>
             {saving ? 'Cloning…' : 'Clone quote'}
           </button>
@@ -759,6 +769,11 @@ export default function QuoteBuilder({ open, onClose, customerId, customer, lead
         )}
         {existingQuote?.id ? (
           <>
+            {existingQuote.status === 'accepted' && (
+              <button type="button" className="btn-secondary w-full" disabled={saving} onClick={cloneQuote}>
+                {saving ? 'Cloning…' : 'Clone quote'}
+              </button>
+            )}
             {!['accepted', 'declined'].includes(existingQuote.status) && (
               <div className="flex gap-1.5">
                 <button

@@ -49,6 +49,7 @@ describe('InvoiceTaxDetail (requirement 11.2)', () => {
     expect(screen.queryByText('VAT amount')).toBeNull();
     expect(screen.getByRole('note')).toHaveTextContent(/VAT Act 1994 Section 55A/);
     expect(screen.getByRole('button', { name: /save vat & cis/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add line/i })).toBeNull();
   });
 
   it('saves treatment on a draft', async () => {
@@ -68,28 +69,45 @@ describe('InvoiceTaxDetail (requirement 11.2)', () => {
     expect(onSaved).toHaveBeenCalled();
   });
 
-  it('lets office rewrite a draft line description without changing qty or price', async () => {
+  it('lets office edit description, qty and cost on one line', async () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();
     api.put.mockResolvedValue({
-      invoice: {
-        ...DRAFT,
-        items: [{ ...DRAFT.items[0], description: 'Installed x3 slates\nTower scaffolding erected' }],
-      },
+      invoice: { ...DRAFT, items: [{ ...DRAFT.items[0], description: 'Installed slates', qty: 2, unit_price: 200 }] },
       synced: { quote: true, variations: 0 },
     });
     renderDetail(<InvoiceTaxDetail invoice={DRAFT} onClose={() => {}} onSaved={onSaved} onError={() => {}} />);
-    const field = screen.getByLabelText(/invoice item 1 description/i);
-    expect(field).toHaveValue('Slipped slates');
-    await user.clear(field);
-    await user.type(field, 'Installed x3 slates{enter}Tower scaffolding erected');
+    const desc = screen.getByLabelText(/invoice item 1 description/i);
+    expect(screen.getByText('Description')).toBeInTheDocument();
+    expect(desc).toHaveValue('Slipped slates');
+    await user.clear(desc);
+    await user.type(desc, 'Installed slates');
     await user.click(screen.getByRole('button', { name: /save changes/i }));
     expect(api.put).toHaveBeenCalledWith('/invoices/12/lines', {
-      items: [{ description: 'Installed x3 slates\nTower scaffolding erected' }],
+      items: [expect.objectContaining({ description: 'Installed slates', qty: 1, unit_price: 445 })],
     });
     expect(onSaved).toHaveBeenCalled();
-    expect(onSaved.mock.calls[0][0].items[0].description).toContain('Installed x3 slates');
-    expect(onSaved.mock.calls[0][1]).toEqual({ kind: 'lines', synced: { quote: true, variations: 0 } });
+  });
+
+  it('lets office change qty and unit price on a draft invoice', async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    api.put.mockResolvedValue({
+      invoice: { ...DRAFT, items: [{ ...DRAFT.items[0], qty: 2, unit_price: 200 }], total: 480 },
+      synced: { quote: true, variations: 0 },
+    });
+    renderDetail(<InvoiceTaxDetail invoice={DRAFT} onClose={() => {}} onSaved={onSaved} onError={() => {}} />);
+    const qty = screen.getByLabelText(/quantity 1/i);
+    const price = screen.getByLabelText(/unit price 1/i);
+    await user.clear(qty);
+    await user.type(qty, '2');
+    await user.clear(price);
+    await user.type(price, '200');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    expect(api.put).toHaveBeenCalledWith('/invoices/12/lines', {
+      items: [expect.objectContaining({ description: 'Slipped slates', qty: 2, unit_price: 200 })],
+    });
+    expect(onSaved).toHaveBeenCalled();
   });
 
   it('shows line wording as read-only once the invoice is sent', () => {
@@ -104,7 +122,7 @@ describe('InvoiceTaxDetail (requirement 11.2)', () => {
     expect(screen.getByText('Slipped slates')).toBeInTheDocument();
     expect(screen.queryByLabelText(/invoice item 1 description/i)).toBeNull();
     expect(screen.queryByRole('button', { name: /save changes/i })).toBeNull();
-    expect(screen.getByRole('status')).toHaveTextContent(/item wording, vat and cis are locked/i);
+    expect(screen.getByRole('status')).toHaveTextContent(/line items, vat and cis are locked/i);
   });
 
   it('does not offer save when the invoice is sent', () => {

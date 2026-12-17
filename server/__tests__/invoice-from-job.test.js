@@ -4,6 +4,28 @@ jest.mock('../models', () => ({
 }));
 jest.mock('../db', () => ({
   plain: (row) => (row && typeof row.toJSON === 'function' ? row.toJSON() : row),
+  getSetting: jest.fn(async (key) => (key === 'uk' ? { vat_registered: true } : null)),
+}));
+jest.mock('../services/ukTax', () => ({
+  documentTotals: jest.fn(() => ({
+    calc: { grand_total: 1180 },
+    cols: {
+      subtotal: 1180,
+      vat_amount: 0,
+      grand_total: 1180,
+      vat_treatment: 'standard',
+      labour_total: 1180,
+      materials_total: 0,
+      vat_breakdown: [],
+      cis_applies: false,
+      cis_rate: 20,
+      cis_deduction: 0,
+      retention_percent: 0,
+      retention_amount: 0,
+      due_now: 1180,
+      provisional_sums_in_total: false,
+    },
+  })),
 }));
 
 const { Invoice, JobVariation } = require('../models');
@@ -62,5 +84,41 @@ describe('invoiceFromJob (requirement 11.1)', () => {
       vat_code: 'standard',
       kind: 'labour',
     });
+  });
+
+  test('syncOpenInvoiceFromQuote updates draft invoices and skips issued or paid ones', async () => {
+    const paid = { id: 12, ref: 'INV-1', status: 'paid', update: jest.fn() };
+    Invoice.findOne.mockResolvedValue(paid);
+    const skipped = await invoiceFromJob.syncOpenInvoiceFromQuote(
+      { id: 8, title: 'Re-roof', value: 5000 },
+      { items: [{ description: 'Labour', qty: 1, unit_price: 1000 }] },
+      { customer_type: 'domestic' },
+    );
+    expect(skipped).toEqual({ updated: false, skipped: 'paid', id: 12, ref: 'INV-1' });
+    expect(paid.update).not.toHaveBeenCalled();
+
+    const sent = { id: 14, ref: 'INV-3', status: 'sent', update: jest.fn() };
+    Invoice.findOne.mockResolvedValue(sent);
+    const skippedSent = await invoiceFromJob.syncOpenInvoiceFromQuote(
+      { id: 8, title: 'Re-roof', value: 5000 },
+      { items: [{ description: 'Labour', qty: 1, unit_price: 1000 }] },
+      { customer_type: 'domestic' },
+    );
+    expect(skippedSent.skipped).toBe('sent');
+    expect(sent.update).not.toHaveBeenCalled();
+
+    const draft = { id: 13, ref: 'INV-2', status: 'draft', update: jest.fn() };
+    Invoice.findOne.mockResolvedValue(draft);
+    JobVariation.findAll.mockResolvedValue([]);
+    const synced = await invoiceFromJob.syncOpenInvoiceFromQuote(
+      { id: 8, title: 'Re-roof', value: 5000 },
+      { items: [{ description: 'Labour', qty: 1, unit_price: 1000 }] },
+      { customer_type: 'domestic' },
+    );
+    expect(synced.updated).toBe(true);
+    expect(draft.update).toHaveBeenCalledWith(expect.objectContaining({
+      total: 1180,
+      pdf_file: null,
+    }));
   });
 });

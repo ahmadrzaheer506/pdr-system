@@ -370,6 +370,50 @@ describe('PUT /api/invoices/:id/lines', () => {
     }));
   });
 
+  test('saves qty and price, recalculates totals, and syncs the quote', async () => {
+    const row = {
+      id: 12,
+      ref: 'INV-2026-0023',
+      customer_id: 5,
+      job_id: 7,
+      status: 'draft',
+      items: [{ description: 'Fit chimney cowl', qty: 1, unit_price: 120, vat_code: 'standard', kind: 'labour' }],
+      vat_treatment: 'standard',
+      cis_applies: false,
+      cis_rate: 20,
+      retention_percent: 0,
+      provisional_sums: [],
+      provisional_sums_in_total: false,
+      toJSON() { return { ...this }; },
+      update: jest.fn(async function patch(fields) { Object.assign(this, fields); }),
+    };
+    Invoice.findByPk.mockResolvedValue(row);
+    Customer.findByPk.mockResolvedValue({ id: 5, name: 'Diane', customer_type: 'domestic' });
+    Job.findByPk.mockResolvedValue({ id: 7, quote_id: 9 });
+    const quoteUpdate = jest.fn(async function patch(fields) { Object.assign(this, fields); });
+    Quote.findByPk.mockResolvedValue({
+      items: [{ description: 'Fit chimney cowl', qty: 1, unit_price: 120, vat_code: 'standard', kind: 'labour' }],
+      vat_treatment: 'standard',
+      cis_applies: false,
+      cis_rate: 20,
+      retention_percent: 0,
+      payment_schedule: [],
+      provisional_sums: [],
+      update: quoteUpdate,
+    });
+
+    const res = await request(app).put('/api/invoices/12/lines').send({
+      items: [{ description: 'Fit chimney cowl', qty: 1, unit_price: 144, vat_code: 'standard', kind: 'labour' }],
+    });
+    expect(res.status).toBe(200);
+    expect(row.items[0].unit_price).toBe(144);
+    expect(row.total).toBeGreaterThan(144);
+    expect(quoteUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      items: [expect.objectContaining({ unit_price: 144 })],
+    }));
+    expect(Job.update).toHaveBeenCalledWith(expect.objectContaining({ value: expect.any(Number) }), { where: { id: 7 } });
+  });
+
   test('does not rewrite lines on a sent invoice', async () => {
     Invoice.findByPk.mockResolvedValue({
       id: 12, status: 'sent', customer_id: 5, items: [{ description: 'Slipped slates', qty: 1, unit_price: 445 }],

@@ -473,8 +473,9 @@ describe('QuoteBuilder', () => {
     expect(screen.getByRole('button', { name: /download pdf/i })).toBeEnabled();
   });
 
-  it('clones a decided quote with the title from the form', async () => {
+  it('saves changes on an accepted quote and still offers clone', async () => {
     const user = userEvent.setup();
+    api.put.mockResolvedValue({ ok: true });
     api.post.mockResolvedValue({ id: 12, ref: 'Q-2026-0012' });
     render(
       <QuoteBuilder
@@ -496,12 +497,16 @@ describe('QuoteBuilder', () => {
     await screen.findByText(/Edit quote Q-2026-0009/);
     expect(screen.getByText(/This quote is accepted/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /send whatsapp/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /save changes/i })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => {
+      expect(api.put).toHaveBeenCalledWith('/quotes/9', expect.objectContaining({ title: 'Felt' }));
+    });
     const title = screen.getByPlaceholderText(/full re-roof/i);
     await user.clear(title);
     await user.type(title, 'Felt rear');
     await user.click(screen.getByRole('button', { name: /clone quote/i }));
     expect(api.post).toHaveBeenCalledWith('/quotes/9/clone', { title: 'Felt rear' });
-    expect(api.put).not.toHaveBeenCalled();
   });
 
   it('lists provisional sums after the works total and includes them only when toggled on', async () => {

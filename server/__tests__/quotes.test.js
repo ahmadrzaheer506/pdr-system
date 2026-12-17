@@ -22,7 +22,9 @@ jest.mock('../models', () => ({
   Quote: { create: jest.fn(), findByPk: jest.fn(), findAll: jest.fn(), findOne: jest.fn() },
   Customer: { findByPk: jest.fn(), update: jest.fn() },
   Followup: { findAll: jest.fn(), update: jest.fn(), destroy: jest.fn() },
-  Job: { create: jest.fn(), findOne: jest.fn() },
+  Job: { create: jest.fn(), findOne: jest.fn(), update: jest.fn() },
+  Invoice: { findOne: jest.fn() },
+  JobVariation: { findAll: jest.fn() },
   Lead: { findByPk: jest.fn() },
   sequelize: { transaction: jest.fn(async (fn) => fn({})) },
   CustomerSite: {},
@@ -88,6 +90,9 @@ jest.mock('../notifications', () => ({
   safeNotify: jest.fn(async () => []),
   notifyOffice: jest.fn(async () => []),
   notifyUsers: jest.fn(async () => []),
+}));
+jest.mock('../invoiceFromJob', () => ({
+  syncOpenInvoiceFromQuote: jest.fn(async () => ({ updated: false })),
 }));
 
 const request = require('supertest');
@@ -364,6 +369,59 @@ describe('PUT /api/quotes/:id cancellation notice', () => {
       cancellation_notice_text: 'Custom right to cancel wording.',
     }));
     expect(quoteRow.status).toBe('draft');
+  });
+
+  test('allows editing an accepted quote and syncs the job and unpaid invoice', async () => {
+    const invoiceFromJob = require('../invoiceFromJob');
+    invoiceFromJob.syncOpenInvoiceFromQuote.mockResolvedValue({
+      updated: true, id: 44, ref: 'INV-2026-0019',
+    });
+    const job = { id: 8, quote_id: 12, update: jest.fn() };
+    Job.findOne.mockResolvedValue(job);
+    const quoteRow = {
+      id: 12,
+      customer_id: 9,
+      status: 'accepted',
+      ref: 'Q-2026-0060',
+      title: 'Felt',
+      items: [{ description: 'Felt', qty: 1, unit_price: 1000, vat_code: 'standard', kind: 'labour' }],
+      vat_treatment: 'standard',
+      cis_applies: false,
+      cis_rate: 20,
+      retention_percent: 0,
+      payment_schedule: [],
+      provisional_sums: [],
+      provisional_sums_in_total: false,
+      optional_extras: [],
+      accepted_optional_extras: [],
+      cancellation_rights_apply: false,
+      cancellation_notice_text: null,
+      site_id: null,
+      phone_id: null,
+      email_id: null,
+      update: jest.fn(async function patch(fields) { Object.assign(this, fields); }),
+    };
+    Quote.findByPk.mockResolvedValue(quoteRow);
+    Customer.findByPk.mockResolvedValue({ id: 9, customer_type: 'domestic' });
+
+    const res = await request(app).put('/api/quotes/12').send({
+      title: 'Felt extra',
+      items: [{ description: 'Felt', qty: 1, unit_price: 1200, vat_code: 'standard', kind: 'labour' }],
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.invoice_updated).toBe(true);
+    expect(job.update).toHaveBeenCalledWith(expect.objectContaining({ value: expect.any(Number) }));
+    expect(invoiceFromJob.syncOpenInvoiceFromQuote).toHaveBeenCalled();
+  });
+
+  test('rejects editing a declined quote', async () => {
+    Quote.findByPk.mockResolvedValue({
+      id: 12, status: 'declined', update: jest.fn(),
+    });
+    const res = await request(app).put('/api/quotes/12').send({ title: 'Nope' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/declined/i);
   });
 });
 

@@ -279,21 +279,35 @@ router.put('/:id/lines', asyncHandler(async (req, res) => {
   if (!invoice) return res.status(404).json({ error: 'Invoice not found' });
   const customer = await Customer.findByPk(invoice.customer_id);
   if (!customer) return res.status(404).json({ error: 'Customer not found' });
+  const previousItems = Array.isArray(invoice.items) ? invoice.items : [];
   const parsed = invoiceLineDescriptions.parseDraftLineDescriptions(invoice, req.body);
   if (parsed.error) return res.status(parsed.status || 400).json({ error: parsed.error });
-  await invoice.update({ items: parsed.items, pdf_file: null });
-  const synced = await invoiceLineDescriptions.syncLinkedWording(invoice, parsed.items);
+  const uk = (await getSetting('uk')) || {};
+  const applied = invoiceTax.applyDraftTax({ ...plain(invoice), items: parsed.items, status: 'draft' }, {}, customer, uk);
+  if (applied.error) return res.status(applied.status || 400).json({ error: applied.error });
+  await invoice.update({ items: parsed.items, ...applied.cols, pdf_file: null });
+  let synced = { quote: false, variations: 0 };
+  try {
+    synced = await invoiceLineDescriptions.syncLinkedWording(invoice, parsed.items, {
+      previousItems,
+      customer,
+      uk,
+    });
+  } catch {
+    synced = { quote: false, variations: 0, error: true };
+  }
   await logActivity(
     invoice.customer_id,
     req.user.id,
     'invoice_lines',
-    `Invoice ${invoice.ref} line descriptions updated`,
+    `Invoice ${invoice.ref} line items updated`,
     'invoice',
     invoice.id,
   );
   res.json({
     invoice: viewInvoice({ ...plain(invoice), customer_name: customer.name }),
     synced,
+    calc: applied.calc,
   });
 }));
 
