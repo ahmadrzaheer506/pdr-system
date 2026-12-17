@@ -111,10 +111,57 @@ async function createDraftForJob(job, { customer, quote } = {}) {
   return { existing: false, created, id: created.id, ref, calc };
 }
 
+/**
+ * Rebuild a draft invoice from the current quote (plus job variations).
+ * Sent, paid, part-paid and overdue invoices are left alone so customer totals stay as issued.
+ */
+async function syncOpenInvoiceFromQuote(job, quote, customer) {
+  if (!job?.id) return { updated: false };
+  const invoice = await Invoice.findOne({ where: { job_id: job.id } });
+  if (!invoice) return { updated: false };
+  if (invoice.status !== 'draft') {
+    return { updated: false, skipped: invoice.status || 'locked', id: invoice.id, ref: invoice.ref };
+  }
+  const ukTax = require('./services/ukTax');
+  const { getSetting } = require('./db');
+  const uk = (await getSetting('uk')) || {};
+  const lineItems = await linesFromJobRecord(job, quote || null);
+  if (!lineItems.length) return { updated: false, skipped: 'no_lines', id: invoice.id, ref: invoice.ref };
+  const { calc, cols } = ukTax.documentTotals(lineItems, {
+    vat_treatment: quote?.vat_treatment,
+    cis_applies: quote?.cis_applies,
+    cis_rate: quote?.cis_rate,
+    retention_percent: quote?.retention_percent,
+    provisional_sums: quote?.provisional_sums || [],
+    provisional_sums_in_total: !!quote?.provisional_sums_in_total,
+  }, customer, uk);
+  await invoice.update({
+    items: lineItems,
+    subtotal: cols.subtotal,
+    vat_amount: cols.vat_amount,
+    total: cols.grand_total,
+    vat_treatment: cols.vat_treatment,
+    labour_total: cols.labour_total,
+    materials_total: cols.materials_total,
+    vat_breakdown: cols.vat_breakdown,
+    cis_applies: cols.cis_applies,
+    cis_rate: cols.cis_rate,
+    cis_deduction: cols.cis_deduction,
+    retention_percent: cols.retention_percent,
+    retention_amount: cols.retention_amount,
+    due_now: cols.due_now,
+    provisional_sums: quote?.provisional_sums || [],
+    provisional_sums_in_total: !!cols.provisional_sums_in_total,
+    pdf_file: null,
+  });
+  return { updated: true, id: invoice.id, ref: invoice.ref, calc };
+}
+
 module.exports = {
   linesForJobInvoice,
   variationAsInvoiceLine,
   invoiceIdForJob,
   linesFromJobRecord,
   createDraftForJob,
+  syncOpenInvoiceFromQuote,
 };

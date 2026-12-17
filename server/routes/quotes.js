@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const path = require('path');
 const { Op } = require('sequelize');
 const { Quote, Customer, Followup, Job, Lead } = require('../models');
+const invoiceFromJob = require('../invoiceFromJob');
 const { nextRef, getSetting, money, DATA_DIR, plain } = require('../db');
 const { requireAuth, requireOffice, asyncHandler } = require('../auth');
 const { setStage, logActivity, resolveLeadForCustomer, syncStageForCreatedJob } = require('../services/pipeline');
@@ -309,8 +310,8 @@ router.get('/:id', asyncHandler(async (req, res) => {
 router.put('/:id', asyncHandler(async (req, res) => {
   const quote = await Quote.findByPk(req.params.id);
   if (!quote) return res.status(404).json({ error: 'Quote not found' });
-  if (['accepted', 'declined'].includes(quote.status)) {
-    return res.status(400).json({ error: 'Quote already decided - clone it with a new title instead' });
+  if (quote.status === 'declined') {
+    return res.status(400).json({ error: 'A declined quote cannot be edited - clone it with a new title instead' });
   }
   if (quote.status === 'superseded') {
     return res.status(400).json({ error: 'This quote was replaced by a later version' });
@@ -372,8 +373,45 @@ router.put('/:id', asyncHandler(async (req, res) => {
     site_id: picked.site_id,
     phone_id: picked.phone_id,
     email_id: picked.email_id,
+    pdf_file: null,
   });
-  res.json({ ok: true, calc });
+  const linked = { job_updated: false, invoice_updated: false, invoice_skipped: null };
+  if (quote.status === 'accepted') {
+    const job = await Job.findOne({ where: { quote_id: quote.id } });
+    if (job) {
+      try {
+        const jobValue = jobValueFromQuote(quote, quote.accepted_optional_extras);
+        await job.update({ value: jobValue });
+        linked.job_updated = true;
+        const synced = await invoiceFromJob.syncOpenInvoiceFromQuote(job, quote, customer);
+        if (synced.updated) {
+          linked.invoice_updated = true;
+          linked.invoice_ref = synced.ref;
+          await logActivity(
+            quote.customer_id,
+            req.user.id,
+            'invoice_updated',
+            `Invoice ${synced.ref} updated from quote ${quote.ref}`,
+            'invoice',
+            synced.id,
+          );
+        } else if (synced.skipped) {
+          linked.invoice_skipped = synced.skipped;
+        }
+      } catch {
+        linked.invoice_skipped = 'error';
+      }
+    }
+  }
+  await logActivity(
+    quote.customer_id,
+    req.user.id,
+    'quote_updated',
+    `Quote ${quote.ref} updated${linked.invoice_updated ? ` - invoice ${linked.invoice_ref} synced` : ''}`,
+    'quote',
+    quote.id,
+  );
+  res.json({ ok: true, calc, ...linked });
 }));
 
 async function copyQuoteAsDraft(req, res, { title, activityDetail }) {

@@ -989,7 +989,7 @@ describe('CustomerDetail type (requirement 2.1)', () => {
     expect(api.post).toHaveBeenCalledWith('/quotes/5/archive');
   });
 
-  it('disables Edit on an accepted quote and explains why on hover', async () => {
+  it('opens the quote builder from Edit on an accepted quote', async () => {
     const user = userEvent.setup();
     api.get.mockImplementation((path) => {
       if (String(path).includes('/settings/users')) {
@@ -1002,12 +1002,9 @@ describe('CustomerDetail type (requirement 2.1)', () => {
     });
     renderDetail();
     const edit = await screen.findByRole('button', { name: /^edit$/i });
-    expect(edit).toBeDisabled();
-    await user.hover(edit.parentElement);
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Accepted quote cannot be edited.');
+    expect(edit).toBeEnabled();
     await user.click(edit);
-    expect(screen.queryByText(/quote builder/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: /clone quote/i })).not.toBeInTheDocument();
+    expect(await screen.findByText('Quote builder Q-2026-0005')).toBeInTheDocument();
   });
 
   it('still opens the quote builder from Edit on a draft', async () => {
@@ -1199,7 +1196,10 @@ describe('CustomerDetail type (requirement 2.1)', () => {
     renderDetail();
     expect(await screen.findByText('INV-2026-0015')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /^edit$/i }));
-    expect(await screen.findByText(/edit the wording that prints on the pdf/i)).toBeInTheDocument();
+    expect(await screen.findByText(/update description, quantity and cost on each line/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/invoice item 1 description/i)).toHaveValue('Roof repair');
+    expect(screen.getByLabelText(/quantity 1/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/unit price 1/i)).toBeInTheDocument();
   });
 
   it('downloads an invoice PDF from the invoices card without sending (requirement 11.3)', async () => {

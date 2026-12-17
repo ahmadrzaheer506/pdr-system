@@ -145,7 +145,12 @@ export function Modal({ open, onClose, title, subtitle, headerActions, children,
 
   if (!open) return null;
 
-  const width = size === 'sm' ? 'max-w-sm' : size === '4xl' ? 'max-w-4xl' : wide ? 'max-w-3xl' : size === '2xl' ? 'max-w-2xl' : size === 'xl' ? 'max-w-xl' : 'max-w-lg';
+  const width = size === 'sm' ? 'max-w-sm'
+    : size === '4xl' ? 'max-w-4xl'
+    : size === '3xl' || wide ? 'max-w-3xl'
+    : size === '2xl' ? 'max-w-2xl'
+    : size === 'xl' ? 'max-w-xl'
+    : 'max-w-lg';
   const height = tall ? 'max-h-[min(92vh,56rem)]' : 'max-h-[min(90vh,40rem)]';
 
   return createPortal(
