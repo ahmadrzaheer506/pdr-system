@@ -248,7 +248,14 @@ async function officeDesk(todayIso) {
     start: { [Op.between]: [dayStart, dayEnd] },
     status: { [Op.ne]: 'cancelled' },
   };
+  // Sent quotes on an open enquiry only. Lost and won jobs are no longer waiting on the customer.
   const waitingWhere = { status: 'sent' };
+  const openLead = () => ({
+    model: Lead,
+    attributes: [],
+    where: { stage: { [Op.in]: ACTIVE_PIPELINE_STAGES } },
+    required: true,
+  });
   const jobWhere = {
     status: { [Op.in]: ['SCHEDULED', 'IN_PROGRESS'] },
     [Op.and]: [
@@ -279,12 +286,12 @@ async function officeDesk(todayIso) {
       order: [['start', 'ASC'], ['id', 'ASC']],
       limit: 4,
     }),
-    Quote.count({ where: waitingWhere }),
-    Quote.sum('total', { where: waitingWhere }),
+    Quote.count({ where: waitingWhere, include: [openLead()], distinct: true, col: 'id' }),
+    Quote.sum('total', { where: waitingWhere, include: [openLead()] }),
     Quote.findAll({
       where: waitingWhere,
       attributes: ['id', 'ref', 'total', 'customer_id', 'lead_id', 'sent_at'],
-      include: [{ model: Customer, attributes: ['name'] }],
+      include: [{ model: Customer, attributes: ['name'] }, openLead()],
       order: [['sent_at', 'ASC'], ['id', 'ASC']],
       limit: 4,
     }),
@@ -365,6 +372,44 @@ async function officeDesk(todayIso) {
 }
 
 /**
+ * Customers created in the window, split by type and by day.
+ * @param {string} fromIso
+ * @param {string} toIso
+ * @param {Date} fromDt
+ * @param {Date} toDt
+ */
+async function customerVolume(fromIso, toIso, fromDt, toDt) {
+  const where = { created_at: { [Op.between]: [fromDt, toDt] } };
+  const daySql = "DATE(created_at AT TIME ZONE 'Europe/London')";
+  const [byType, points] = await Promise.all([
+    Customer.findAll({
+      attributes: ['customer_type', [fn('COUNT', col('id')), 'count']],
+      where,
+      group: ['customer_type'],
+      raw: true,
+    }),
+    Customer.findAll({
+      attributes: [[literal(daySql), 'day'], [fn('COUNT', col('id')), 'customers']],
+      where,
+      group: [literal(daySql)],
+      order: [[literal(daySql), 'ASC']],
+      raw: true,
+    }),
+  ]);
+  const types = (byType || []).map((row) => ({
+    type: row.customer_type,
+    count: Number(row.count) || 0,
+  }));
+  const total = types.reduce((sum, row) => sum + row.count, 0);
+  const trend = fillDailyTrend(
+    fromIso,
+    toIso,
+    (points || []).map((row) => ({ day: row.day, leads: Number(row.customers) || 0 })),
+  ).map((row) => ({ day: row.day, customers: row.leads }));
+  return { total, byType: types, trend };
+}
+
+/**
  * Home dashboard payload: 14.1 metrics plus visits, quotes, job average,
  * charts, open tasks, invoice balances, and today's office desk.
  */
@@ -385,6 +430,7 @@ async function dashboardHome(fromDt, toDt, { from, to, today } = {}) {
     invoices,
     invoiceRange,
     desk,
+    customerStats,
   ] = await Promise.all([
     leadVolume(fromDt, toDt, { includeTrend: true }),
     winLoss(fromDt, toDt, { includeCustomers: false }),
@@ -417,6 +463,7 @@ async function dashboardHome(fromDt, toDt, { from, to, today } = {}) {
     invoicePayments.balanceSummary(),
     invoicePayments.rangeTotals(fromDt, toDt, { from: fromIso, to: toIso }),
     officeDesk(todayIso),
+    customerVolume(fromIso, toIso, fromDt, toDt),
   ]);
 
   const quotesSent = quotesIssued.quotesSent;
@@ -454,6 +501,7 @@ async function dashboardHome(fromDt, toDt, { from, to, today } = {}) {
       overdue_count: invoices.overdue_count,
     },
     desk,
+    customers: customerStats,
   };
 }
 
