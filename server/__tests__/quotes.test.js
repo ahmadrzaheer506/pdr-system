@@ -371,7 +371,7 @@ describe('PUT /api/quotes/:id cancellation notice', () => {
     expect(quoteRow.status).toBe('draft');
   });
 
-  test('allows editing an accepted quote and syncs the job and unpaid invoice', async () => {
+  test('allows editing an accepted quote and syncs the job and draft invoice', async () => {
     const invoiceFromJob = require('../invoiceFromJob');
     invoiceFromJob.syncOpenInvoiceFromQuote.mockResolvedValue({
       updated: true, id: 44, ref: 'INV-2026-0019',

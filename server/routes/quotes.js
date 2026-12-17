@@ -373,15 +373,16 @@ router.put('/:id', asyncHandler(async (req, res) => {
     site_id: picked.site_id,
     phone_id: picked.phone_id,
     email_id: picked.email_id,
+    pdf_file: null,
   });
   const linked = { job_updated: false, invoice_updated: false, invoice_skipped: null };
   if (quote.status === 'accepted') {
     const job = await Job.findOne({ where: { quote_id: quote.id } });
     if (job) {
-      const jobValue = jobValueFromQuote(quote, quote.accepted_optional_extras);
-      await job.update({ value: jobValue });
-      linked.job_updated = true;
       try {
+        const jobValue = jobValueFromQuote(quote, quote.accepted_optional_extras);
+        await job.update({ value: jobValue });
+        linked.job_updated = true;
         const synced = await invoiceFromJob.syncOpenInvoiceFromQuote(job, quote, customer);
         if (synced.updated) {
           linked.invoice_updated = true;

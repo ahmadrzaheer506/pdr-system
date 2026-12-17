@@ -40,7 +40,6 @@ function linesDirty(draftLines, invoice) {
 }
 
 function lineNet(line) {
-  if (line.net != null && line.net !== '') return Number(line.net);
   return (Number(line.qty) || 0) * (Number(line.unit_price) || 0);
 }
 
@@ -262,7 +261,7 @@ export default function InvoiceTaxDetail({ invoice, onClose, onSaved, onError, o
                   {lines.map((line, i) => (
                     <li
                       key={`${invoice.id}-line-${i}`}
-                      className="flex items-start gap-2 bg-white px-3 py-2"
+                      className="flex flex-wrap items-start gap-2 bg-white px-3 py-2"
                     >
                       <span className="mt-1.5 w-5 shrink-0 text-center text-xs font-semibold tabular-nums text-slate-400">
                         {i + 1}
